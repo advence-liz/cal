@@ -12,18 +12,22 @@ export async function testMarket(browser, base) {
     });
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(base.origin, { waitUntil: 'domcontentloaded' });
-    const links = '#market-shortcuts a';
-    assert.deepEqual(await page.$$eval(links, nodes => nodes.map(a => a.hash)), ['#nasdaq', '#shanghai', '#gold', '']);
-    assert.equal((await page.$$('iframe')).length, 0);
-    await page.setViewport({ width: 320, height: 844 });
-    const compact = await page.$eval('#market-shortcuts', nav => ({
-      height: nav.offsetHeight,
-      rows: new Set([...nav.querySelectorAll('a')].map(a => a.offsetTop)).size,
-      fits: nav.scrollWidth <= nav.clientWidth,
-    }));
-    assert.ok(compact.height <= 48 && compact.rows === 1 && compact.fits, JSON.stringify(compact));
-    await page.setViewport({ width: 390, height: 844 });
-    await page.click(`${links}[href$="#gold"]`);
+    const link = '.tools > .market-card:first-child a[href="market.html"]';
+    assert.equal((await page.$$(link)).length, 1);
+    assert.equal((await page.$$('.tools > .market-card + .tool-card #countForm')).length, 1);
+    assert.equal((await page.$$('.tools > .market-card + .tool-card + .tool-card #addForm')).length, 1);
+    assert.ok(await page.$eval('.tools', tools => tools.getBoundingClientRect().top >= document.querySelector('.cal-panel').getBoundingClientRect().bottom));
+    assert.equal((await page.$$('a[href^="market.html"]')).length, 1);
+    assert.equal((await page.$$('#statusBar + main.main')).length, 1);
+    assert.equal((await page.$$('iframe:not(#market-home-quote iframe)')).length, 0);
+    await page.$eval(link, el => el.scrollIntoView({ block: 'center' }));
+    await page.waitForSelector('#market-home-quote iframe');
+    const quote = await page.$eval('#market-home-quote iframe', frame => JSON.parse(decodeURIComponent(new URL(frame.src).hash.slice(1))));
+    assert.equal(quote.symbol, 'SSE:000001');
+    assert.match(await page.$eval('#market-home-quote iframe', frame => frame.src), /\/single-quote\//);
+    await page.click(link);
+    await page.waitForSelector('#market-watchlist a[href="#gold"]');
+    await page.click('#market-watchlist a[href="#gold"]');
     await page.waitForFunction(() => document.querySelector('#market-symbol')?.textContent === 'OANDA:XAUUSD');
     assert.equal(new URL(page.url()).hash, '#gold');
     await page.click('#market-watchlist a[href="#shanghai"]');
