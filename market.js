@@ -25,12 +25,13 @@ const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => root.dataset.theme || (darkScheme.matches ? 'dark' : 'light');
 const providerSymbolUrl = (symbol) => `https://www.tradingview.com/symbols/${symbol.replace(':', '-')}/`;
 
-function widget(instrument) {
+function widget(instrument, compact = false) {
   const [, symbol, ...name] = instrument;
-  const url = new URL('symbol-overview/', 'https://www.tradingview-widget.com/embed-widget/');
+  const path = compact ? 'single-quote/' : 'symbol-overview/';
+  const url = new URL(path, 'https://www.tradingview-widget.com/embed-widget/');
   url.searchParams.set('locale', t('zh_CN', 'en'));
   const shared = { colorTheme: theme(), isTransparent: true, autosize: true };
-  url.hash = encodeURIComponent(JSON.stringify({
+  url.hash = encodeURIComponent(JSON.stringify(compact ? { colorTheme: theme(), isTransparent: true, width: "100%", symbol } : {
     ...shared, symbols: [[t(...name), `${symbol}|1D`]],
     chartType: 'area', changeMode: 'price-and-percent', valuesTracking: '1',
   }));
@@ -40,6 +41,26 @@ function widget(instrument) {
   frame.referrerPolicy = 'no-referrer';
   frame.src = url.href;
   return frame;
+}
+
+function setupHomeQuote(container) {
+  const instrument = instruments.find(([id]) => id === 'shanghai');
+  function refresh() {
+    const frame = navigator.onLine ? widget(instrument, true) : null;
+    if (frame?.src !== container.firstElementChild?.src) {
+      container.replaceChildren(...(frame ? [frame] : []));
+    }
+  }
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    refresh();
+    new MutationObserver(refresh).observe(root, { attributes: true, attributeFilter: ['lang', 'data-theme'] });
+    darkScheme.addEventListener('change', refresh);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
+  });
+  observer.observe(container.parentElement);
 }
 
 function setupMarket(terminal) {
@@ -115,3 +136,5 @@ function setupMarket(terminal) {
 
 const terminal = document.querySelector('#market-terminal');
 if (terminal) setupMarket(terminal);
+const homeQuote = document.querySelector('#market-home-quote');
+if (homeQuote) setupHomeQuote(homeQuote);
