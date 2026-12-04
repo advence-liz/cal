@@ -18,7 +18,6 @@ const groups = [
   ] },
 ];
 const instruments = groups.flatMap(({ items }) => items);
-const homeIds = ['nasdaq', 'shanghai', 'gold'];
 // These indices are available on the source site but reject third-party embeds.
 const externalOnly = new Set(['nasdaq', 'sp500']);
 const root = document.documentElement;
@@ -26,12 +25,12 @@ const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => root.dataset.theme || (darkScheme.matches ? 'dark' : 'light');
 const providerSymbolUrl = (symbol) => `https://www.tradingview.com/symbols/${symbol.replace(':', '-')}/`;
 
-function widget(instrument, compact = false) {
+function widget(instrument) {
   const [, symbol, ...name] = instrument;
-  const url = new URL(compact ? 'mini-symbol-overview/' : 'symbol-overview/', 'https://www.tradingview-widget.com/embed-widget/');
+  const url = new URL('symbol-overview/', 'https://www.tradingview-widget.com/embed-widget/');
   url.searchParams.set('locale', t('zh_CN', 'en'));
   const shared = { colorTheme: theme(), isTransparent: true, autosize: true };
-  url.hash = encodeURIComponent(JSON.stringify(compact ? { ...shared, symbol } : {
+  url.hash = encodeURIComponent(JSON.stringify({
     ...shared, symbols: [[t(...name), `${symbol}|1D`]],
     chartType: 'area', changeMode: 'price-and-percent', valuesTracking: '1',
   }));
@@ -39,48 +38,8 @@ function widget(instrument, compact = false) {
   frame.className = 'market-frame';
   frame.title = `${t(...name)} — ${t('TradingView 行情', 'TradingView quotes')}`;
   frame.referrerPolicy = 'no-referrer';
-  if (compact) {
-    frame.inert = true;
-    frame.tabIndex = -1;
-    frame.setAttribute('aria-hidden', 'true');
-    frame.loading = 'lazy';
-  }
   frame.src = url.href;
   return frame;
-}
-
-function setupHome(home) {
-  const list = home.querySelector('.market-snapshot__list');
-  const cards = homeIds.map(id => {
-    const instrument = instruments.find(([itemId]) => itemId === id);
-    const card = document.createElement('div');
-    card.className = 'market-snapshot__item';
-    const link = document.createElement('a');
-    link.href = `market.html#${id}`;
-    const note = document.createElement('p');
-    note.className = 'market-snapshot__restriction';
-    note.hidden = true;
-    card.append(note, link);
-    list.append(card);
-    return { instrument, card, link, note };
-  });
-  function refresh() {
-    home.classList.toggle('market-offline', !navigator.onLine);
-    for (const { instrument, card, link, note } of cards) {
-      const [id, , ...name] = instrument;
-      const restricted = externalOnly.has(id);
-      link.textContent = t(...name);
-      note.textContent = t('完整报价需在来源站查看', 'Full quotes on the source site');
-      note.hidden = !restricted || !navigator.onLine;
-      card.querySelector('iframe')?.remove();
-      if (navigator.onLine && !restricted) card.prepend(widget(instrument, true));
-    }
-  }
-  new MutationObserver(refresh).observe(root, { attributes: true, attributeFilter: ['lang', 'data-theme'] });
-  darkScheme.addEventListener('change', () => { if (!root.dataset.theme) refresh(); });
-  window.addEventListener('online', refresh);
-  window.addEventListener('offline', refresh);
-  refresh();
 }
 
 function setupMarket(terminal) {
@@ -154,7 +113,5 @@ function setupMarket(terminal) {
   renderLanguage();
 }
 
-const home = document.querySelector('#market-snapshot');
 const terminal = document.querySelector('#market-terminal');
-if (home) setupHome(home);
 if (terminal) setupMarket(terminal);

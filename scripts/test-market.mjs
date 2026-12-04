@@ -12,11 +12,17 @@ export async function testMarket(browser, base) {
     });
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(base.origin, { waitUntil: 'domcontentloaded' });
-    const links = '#market-snapshot .market-snapshot__item a';
-    await page.waitForFunction(selector => document.querySelectorAll(selector).length === 3, {}, links);
-    assert.deepEqual(await page.$$eval(links, nodes => nodes.map(a => a.hash)), ['#nasdaq', '#shanghai', '#gold']);
-    assert.deepEqual(await page.$$eval('#market-snapshot iframe', nodes => nodes.map(frame => JSON.parse(decodeURIComponent(new URL(frame.src).hash.slice(1))).symbol)), ['SSE:000001', 'OANDA:XAUUSD']);
-    assert.match(await page.$eval('.market-snapshot__restriction:not([hidden])', note => note.textContent), /来源站/);
+    const links = '#market-shortcuts a';
+    assert.deepEqual(await page.$$eval(links, nodes => nodes.map(a => a.hash)), ['#nasdaq', '#shanghai', '#gold', '']);
+    assert.equal((await page.$$('iframe')).length, 0);
+    await page.setViewport({ width: 320, height: 844 });
+    const compact = await page.$eval('#market-shortcuts', nav => ({
+      height: nav.offsetHeight,
+      rows: new Set([...nav.querySelectorAll('a')].map(a => a.offsetTop)).size,
+      fits: nav.scrollWidth <= nav.clientWidth,
+    }));
+    assert.ok(compact.height <= 48 && compact.rows === 1 && compact.fits, JSON.stringify(compact));
+    await page.setViewport({ width: 390, height: 844 });
     await page.click(`${links}[href$="#gold"]`);
     await page.waitForFunction(() => document.querySelector('#market-symbol')?.textContent === 'OANDA:XAUUSD');
     assert.equal(new URL(page.url()).hash, '#gold');
