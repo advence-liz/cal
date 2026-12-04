@@ -13,7 +13,7 @@
   <meta name="twitter:title" content="摸鱼日历">
   <meta name="twitter:description" content="法定节假日、调休、农历宜忌 + 拼假攻略，帮你摸得明明白白。">
   <meta name="twitter:image" content="icon-512.png">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net; frame-src https://www.tradingview-widget.com; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self';">
   <meta name="theme-color" content="#fafafa">
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -22,6 +22,7 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="market.css">
 </head>
 <body>
   <header class="topbar">
@@ -76,6 +77,15 @@
   </header>
 
   <div class="status-bar" id="statusBar" role="status" aria-live="polite" hidden></div>
+
+  <details class="market-snapshot" id="market-snapshot" open>
+    <summary data-i18n="marketTitle">市场行情</summary>
+    <div class="market-snapshot__list"></div>
+    <div class="market-snapshot__footer">
+      <span><span data-i18n="marketDelay">TradingView 行情可能延迟</span> <span class="market-offline-note" data-i18n="marketOffline">· 当前离线</span></span>
+      <a href="market.html" data-i18n="marketLink">查看全部行情</a>
+    </div>
+  </details>
 
   <main class="main">
     <section class="cal-panel">
@@ -183,6 +193,7 @@
 
   <script src="vendor/lunar.js"></script>
   <script type="module" src="app.js"></script>
+  <script type="module" src="market.js"></script>
   <script src="sw-register.js"></script>
 </body>
 </html>
