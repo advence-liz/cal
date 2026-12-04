@@ -3,9 +3,10 @@
 // The site itself stays build-free; this script + package.json exist only
 // for CI, not for running the app.
 import puppeteer from 'puppeteer';
+import { testMarket } from './test-market.mjs';
 
 const PORT = process.env.TEST_PORT || 8080;
-const URL = `http://localhost:${PORT}/tests.html`;
+const url = new URL(`http://localhost:${PORT}/tests.html`);
 
 const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
 const page = await browser.newPage();
@@ -13,7 +14,7 @@ const page = await browser.newPage();
 page.on('console', (msg) => console.log('[page]', msg.text()));
 page.on('pageerror', (err) => console.error('[pageerror]', err.message));
 
-await page.goto(URL, { waitUntil: 'domcontentloaded' });
+await page.goto(url.href, { waitUntil: 'domcontentloaded' });
 
 // Poll until every suite summary leaves its "运行中…" placeholder — robust
 // against long-lived connections that would starve a networkidle0 wait.
@@ -39,5 +40,12 @@ for (const s of summaries) {
   if (!s.ok) allOk = false;
 }
 
-await browser.close();
+try {
+  await testMarket(browser, url);
+} catch (err) {
+  console.error('✗ market browser flow', err);
+  allOk = false;
+} finally {
+  await browser.close();
+}
 process.exit(allOk ? 0 : 1);

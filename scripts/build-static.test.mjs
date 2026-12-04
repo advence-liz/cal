@@ -13,6 +13,11 @@ test('static output preserves the existing PWA without publishing backend code o
       assert.ok((await stat(join(dest, path))).isFile(), path);
     }
     const home = await readFile(join(dest, 'index.html'), 'utf8');
+    assert.match(home, /href="market\.html"/);
+    const marketAssets = ['market.html', 'market.js', 'market.css'];
+    for (const path of marketAssets) assert.ok((await stat(join(dest, path))).isFile(), path);
+    const shellSource = await readFile(join(dest, 'service-worker.js'), 'utf8');
+    for (const path of marketAssets) assert.ok(shellSource.includes(`'./${path}'`), path);
     assert.match(home, /href="guide\.html"[^>]*data-i18n="guideLink"/);
     const guide = await readFile(join(dest, 'guide.html'), 'utf8');
     assert.match(guide, /href="\.\/"/);
