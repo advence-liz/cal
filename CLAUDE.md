@@ -6,7 +6,7 @@
 
 | 任务 | 仓库内的权威入口 |
 | --- | --- |
-| 换电脑、首次安装、启动失败、检查环境 | [cal-setup](.agents/skills/cal-setup/SKILL.md) |
+| 换电脑、首次安装、启动失败、检查环境、自维护审计 | [cal-setup](.agents/skills/cal-setup/SKILL.md) |
 | 开发功能、修 bug、跑测试、验证 UI 或 MCP | [cal-development](.agents/skills/cal-development/SKILL.md) |
 | 提交发布、GitHub Pages、Render、上线验证、回滚 | [cal-release](.agents/skills/cal-release/SKILL.md) |
 | 假日、宜忌、lunar.js、行情源、定时任务维护 | [cal-maintenance](.agents/skills/cal-maintenance/SKILL.md) |
