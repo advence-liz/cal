@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="查看纳斯达克、上证指数、现货黄金及其他股指、商品和外汇行情。">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-src https://www.tradingview-widget.com; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="纳斯达克综合指数、标普 500、上证、黄金及主要市场报价。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qt.gtimg.cn https://push2.eastmoney.com https://web.ifzq.gtimg.cn https://push2his.eastmoney.com; frame-src https://www.tradingview-widget.com; base-uri 'self'; form-action 'self'">
   <meta name="color-scheme" content="light dark">
   <title>市场行情 | 摸鱼日历</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -19,7 +19,7 @@
   <main class="market-terminal" id="market-terminal">
     <header class="market-heading">
       <h1 data-market-en="Markets">市场行情</h1>
-      <p data-market-en="Follow major indices, commodities and currencies.">查看主要股指、商品和外汇的价格、涨跌幅和走势。</p>
+      <p data-market-en="Quotes may be delayed. Refreshes every 60 seconds while visible, not an exchange realtime feed.">行情可能延迟；页面可见时每 60 秒更新，不是交易所实时行情。</p>
     </header>
     <div class="market-layout">
       <nav class="market-watchlist" id="market-watchlist" aria-labelledby="market-watchlist-label">
@@ -30,10 +30,18 @@
           <h2 id="market-active"></h2>
           <span id="market-symbol" class="market-symbol"></span>
         </div>
-        <p class="market-source-note"><a id="market-source" target="_blank" rel="noopener noreferrer" data-market-en="View on TradingView">在 TradingView 查看</a> <span data-market-en="(data may be delayed)">（行情可能延迟）</span></p>
+        <div class="market-quote">
+          <div><span id="market-price">—</span> <span id="market-unit"></span></div>
+          <p id="market-daily"></p>
+          <p id="market-quote-time"></p>
+        </div>
+        <div class="market-quote-controls">
+          <span id="market-quote-status" role="status" aria-live="polite"></span>
+          <button id="market-refresh" type="button" data-market-en="Refresh">刷新</button>
+        </div>
+        <p class="market-source-note"><a id="market-source" target="_blank" rel="noopener noreferrer"></a></p>
         <div class="market-chart" id="market-chart"></div>
-        <p class="market-license-note" id="market-license" hidden data-market-en="This index is not licensed for embedding. Use the TradingView link to see its quotes and chart.">此指数不支持嵌入展示。请打开 TradingView 查看报价和走势。</p>
-        <p class="market-offline-note" data-market-en="You’re offline. Reconnect to see quotes.">当前离线，联网后可查看行情。</p>
+        <p class="market-source-note" data-market-en="Public endpoints may change or stop working. Failed updates retain the last quote with a warning; prices from different providers can differ. For reference only, not investment advice.">公开接口可能变更或停止服务。更新失败会标记并保留上次报价；不同供应商报价可能存在差异。仅供参考，不构成投资建议。</p>
       </section>
     </div>
     <noscript>请启用 JavaScript 后查看市场行情。 Enable JavaScript to view market quotes.</noscript>
