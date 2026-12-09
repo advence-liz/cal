@@ -20,6 +20,10 @@ test('static output preserves the existing PWA without publishing backend code o
     for (const path of marketAssets) assert.ok(shellSource.includes(`'./${path}'`), path);
     assert.match(home, /href="guide\.html"[^>]*data-i18n="guideLink"/);
     const guide = await readFile(join(dest, 'guide.html'), 'utf8');
+    const market = await readFile(join(dest, 'market.html'), 'utf8');
+    for (const [path, html] of [['index.html', home], ['guide.html', guide], ['market.html', market]]) {
+      assert.match(html, /<footer\b[^>]*>[\s\S]*?<a href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer">GitHub<\/a>[\s\S]*?<\/footer>/, `${path} must link to the project repository in its footer`);
+    }
     assert.match(guide, /href="\.\/"/);
     assert.match(guide, /id="site"/);
     assert.match(guide, /id="mcp"/);
