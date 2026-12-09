@@ -22,7 +22,9 @@ python3 --version
 
 Node 版本要求以 `mcp/package.json` 的 `engines` 和 `.github/workflows/test.yml` 为准；Python 脚本使用标准库。
 网络需要能访问 npm 包源与 Puppeteer 的浏览器下载源；遇到下载失败先检查网络/代理，不跳过浏览器测试。
-Linux 缺少 Chrome 系统库时，按 Puppeteer 启动错误补齐对应发行版依赖，不靠 root 运行解决。
+Linux 还需 ZIP 解压器；Debian/Ubuntu 可先安装 `unzip`，Chrome 系统库按 Puppeteer 启动错误补齐，不靠 root 运行浏览器解决。
+`npm ci` 成功不代表浏览器安装成功：当前锁定的 Puppeteer 会将下载失败打印为警告；下面的显式 Chrome 安装会检查可执行文件并以失败退出码暴露安装错误，能否启动仍由浏览器测试验证。
+若安装报目录存在但 executable 缺失，先查首次下载/解压错误；修好前置条件后，只清理本轮确认失败的缓存，不删共享缓存或跳过浏览器测试。
 当前自动浏览器 runner 固定传入 `--no-sandbox`，只用于可信源码和受控测试环境；它不提供 Chrome 沙箱隔离，手动浏览器验证不要照搬此开关。
 
 ## 2. 克隆后在仓库根安装锁定依赖
@@ -108,6 +110,21 @@ HTTP 仅监听 loopback 并由系统分配端口；各步骤串行、有超时�
 取消最多再等 2 秒便强制收束，不因被后代占用的管道无限等待；主动脱离进程组的守护进程不在清理保证内。
 这不是容器/操作系统安全沙箱；仍复用本机 PATH 中的工具和系统库，不应在不可信源码上运行。
 完整安装成本高，不默认每次提交都跑；脚本的隔离、失败、取消、端口占用和清理回归已挂在现有 context 检查里。
+
+### 依赖审计区分生产安装与开发工具
+
+在仓库根分别检查两个锁文件；`npm audit` 的退出码受 `audit-level` 阈值影响，读取告警详情，不只看退出码，也不用强制修复掩盖风险：
+
+```bash
+npm audit
+npm audit --omit=dev
+npm audit --prefix mcp
+npm audit --omit=dev --prefix mcp
+```
+
+用 `npm ls <包名> --all`（MCP 加 `--prefix mcp`）核对引入链；优先按 GHSA、缺失时按 registry 公告 ID 去重，上层依赖的连带告警不算新增漏洞。
+对照 `render.yaml`、实际部署安装命令和锁文件判断暴露范围；开发依赖告警不等于生产漏洞，`--omit=dev` 为 0 也不覆盖浏览器二进制、系统库或未收录漏洞。
+升级需另获授权，先查上游兼容版本及 Node 要求，再跑受影响测试；不默认执行 `npm audit fix --force` 或强行覆盖传递依赖主版本。
 
 ### 门禁配置只能查，不能借审计改权限
 
