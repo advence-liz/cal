@@ -11,12 +11,14 @@ services:
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm ci --omit=dev --prefix mcp
-    startCommand: npm --prefix mcp start
+    buildCommand: npm ci --omit=dev && node scripts/build-static.mjs
+    startCommand: npm start
     healthCheckPath: /health
     autoDeployTrigger: checksPass
     envVars:
       - key: NODE_VERSION
         value: 24.22.1
+      - key: NODE_ENV
+        value: production
       - key: TZ
         value: UTC

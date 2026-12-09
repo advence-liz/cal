@@ -44,7 +44,7 @@ test('static output preserves the existing PWA without publishing backend code o
       assert.ok((await stat(join(dest, 'data', file))).isFile(), file);
     }
     const files = await readdir(dest);
-    for (const path of ['mcp', 'account', '.env', '.git', '.github', 'scripts', 'tests.html', 'package.json', 'package-lock.json', 'workday.test.js']) {
+    for (const path of ['mcp', 'account', 'server.mjs', 'server.test.mjs', '.env', '.git', '.github', 'scripts', 'tests.html', 'package.json', 'package-lock.json', 'workday.test.js']) {
       assert.ok(!files.includes(path), path);
     }
   } finally { await rm(dest, { recursive: true }); }

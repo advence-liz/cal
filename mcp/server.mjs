@@ -20,11 +20,10 @@ function send(res, status, data, allow) {
   res.end(JSON.stringify(data));
 }
 
-export async function createServer() {
+export async function createMcpHandler() {
   const data = await snapshots();
   let inFlight = 0;
-  return createHttpServer({ headersTimeout: 5_000, requestTimeout: 10_000, connectionsCheckingInterval: 1_000 }, async (req, res) => {
-    if (req.url === '/health' && req.method === 'GET') return send(res, 200, { status: 'ok' });
+  return async (req, res) => {
     if (req.url !== '/mcp') return send(res, 404, { error: 'Not found' });
     // Intended for native MCP clients, not cross-origin browser requests.
     if (req.headers.origin) return send(res, 403, { error: 'Origin is not allowed' });
@@ -63,6 +62,14 @@ export async function createServer() {
       inFlight--;
       await mcp?.close();
     }
+  };
+}
+
+export async function createServer() {
+  const mcp = await createMcpHandler();
+  return createHttpServer({ headersTimeout: 5_000, requestTimeout: 10_000, connectionsCheckingInterval: 1_000 }, (req, res) => {
+    if (req.url === '/health' && req.method === 'GET') return send(res, 200, { status: 'ok' });
+    return mcp(req, res);
   });
 }
 

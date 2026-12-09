@@ -41,7 +41,7 @@ npm ci --prefix mcp
 npm run check:context
 ```
 
-网页是原生 ES modules 的静态 PWA，预览不需要打包；根目录开发依赖用于浏览器测试，生产依赖只供可选的 `account/` 账户服务使用，`mcp/` 有独立的锁文件。
+网页是原生 ES modules 的静态 PWA，预览不需要打包；根目录 `npm ci` 通过 workspace 安装账户与 MCP 的统一后端依赖。`mcp/` 仍保留独立锁文件，供单独测试工具和 Worker 兼容链路；生产只启动根目录的一个 Node 服务。
 需要改代码时，先按 [cal-development](../cal-development/SKILL.md) 创建隔离 worktree，并在新 worktree 内安装依赖；依赖不会随 worktree 自动复制。
 
 ## 3. 通过 HTTP 打开页面，不双击 HTML

@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "description": "摸鱼日历 — 静态 PWA、可选账户同步服务与测试脚手架",
+  "workspaces": ["mcp"],
   "scripts": {
-    "test": "node --test scripts/watchlist.test.mjs account/*.test.mjs && node scripts/run-tests.mjs",
-    "test:account": "node --test scripts/watchlist.test.mjs account/*.test.mjs",
-    "start:account": "node account/server.mjs",
+    "test": "node --test server.test.mjs scripts/watchlist.test.mjs account/*.test.mjs && node scripts/run-tests.mjs",
+    "test:account": "node --test server.test.mjs scripts/watchlist.test.mjs account/*.test.mjs",
+    "start": "node server.mjs",
     "check:context": "node --test scripts/project-context.test.mjs",
     "check:portable": "node scripts/check-portable.mjs"
   },

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { buildStatic } from '../scripts/build-static.mjs';
 import { Pool } from 'pg';
 import { createAccountApp } from './app.mjs';
+import { createApp } from '../server.mjs';
 import { startTestDatabase } from './test-database.mjs';
 
 let pool, runtime, server, base, user, other, cookie, staticDir, database;
@@ -29,7 +30,7 @@ before(async () => {
   staticDir = await mkdtemp(join(tmpdir(), 'cal-account-static-'));
   await buildStatic(staticDir);
   runtime = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false, staticDir });
-  server.on('request', runtime.app);
+  server.on('request', await createApp({ accountApp: runtime.app, staticDir }));
   const context = await runtime.auth.$context;
   user = await context.internalAdapter.createUser({ name: 'First test user', email: 'first@example.test', emailVerified: true });
   other = await context.internalAdapter.createUser({ name: 'Second test user', email: 'second@example.test', emailVerified: true });
@@ -55,6 +56,21 @@ test('public configuration is safe and all account responses are private/no-stor
   assert.deepEqual(await config.json(), { origin: base });
   const signedIn = await request('/api/account', { headers: { cookie } });
   assert.deepEqual(await signedIn.json(), { user: { id: user.id, name: user.name } });
+});
+
+test('calendar MCP shares the account port without accepting browser origins or exposing accounts', async () => {
+  assert.deepEqual(await (await request('/health')).json(), { status: 'ok' });
+  const mcp = body => request('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', cookie }, body: JSON.stringify(body) });
+  const response = await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
+  assert.equal(response.status, 200);
+  const { result } = await response.json();
+  assert.equal(result.tools.length, 8);
+  assert.ok(result.tools.every(tool => tool.annotations.readOnlyHint));
+  const workdays = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'count_workdays', arguments: { region: 'SA', start: '2026-09-24', end: '2026-09-27' } } });
+  assert.equal((await workdays.json()).result.structuredContent.workdays, 2);
+  assert.equal((await request('/mcp')).status, 405);
+  assert.equal((await request('/mcp', { method: 'POST', headers: { origin: base } })).status, 403);
+  assert.equal((await write('/api/watchlist/item', { id: 'gold', selected: true }, '', '')).status, 403);
 });
 
 test('real signed sessions are required; forged, expired and foreign identifiers cannot authorize', async () => {
@@ -143,6 +159,9 @@ test('API concurrency stays bounded even after callers cancel while database wor
     pending = controllers.map(controller => request('/api/account', { headers: { cookie }, signal: controller.signal }).catch(() => null));
     await settle(() => pool.waitingCount >= 5);
     assert.equal((await request('/api/account', { headers: { cookie } })).status, 429);
+    const mcp = await request('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
+    assert.equal(mcp.status, 200);
+    assert.equal((await mcp.json()).result.tools.length, 8);
     for (const controller of controllers) controller.abort();
     await Promise.all(pending);
     assert.equal((await request('/api/account', { headers: { cookie } })).status, 429);
