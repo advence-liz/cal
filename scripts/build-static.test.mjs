@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { buildStatic } from './build-static.mjs';
 
 test('static output preserves the existing PWA without publishing backend code or tests', async () => {
@@ -14,7 +15,9 @@ test('static output preserves the existing PWA without publishing backend code o
     }
     const home = await readFile(join(dest, 'index.html'), 'utf8');
     assert.match(home, /href="market\.html"/);
-    const marketAssets = ['market.html', 'market.js', 'market-data.js', 'market.css'];
+    const marketAssets = ['market.html', 'market.js', 'market-data.js', 'market.css', 'watchlist.js'];
+    assert.ok((await stat(join(dest, 'account-config.json'))).isFile());
+    assert.deepEqual(JSON.parse(await readFile(join(dest, 'account-config.json'), 'utf8')), { origin: 'https://moyu-calendar-mcp.onrender.com' });
     for (const path of marketAssets) assert.ok((await stat(join(dest, path))).isFile(), path);
     const shellSource = await readFile(join(dest, 'service-worker.js'), 'utf8');
     for (const path of marketAssets) assert.ok(shellSource.includes(`'./${path}'`), path);
@@ -23,6 +26,9 @@ test('static output preserves the existing PWA without publishing backend code o
     const market = await readFile(join(dest, 'market.html'), 'utf8');
     for (const [path, html] of [['index.html', home], ['guide.html', guide], ['market.html', market]]) {
       assert.match(html, /<footer\b[^>]*>[\s\S]*?<a href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer">GitHub<\/a>[\s\S]*?<\/footer>/, `${path} must link to the project repository in its footer`);
+    }
+    for (const [path, html] of [['index.html', home], ['market.html', market]]) {
+      assert.match(html, /<header\b[^>]*class="[^"]*topbar[^"]*"[^>]*>[\s\S]*?<a\b[^>]*href="https:\/\/github\.com\/advence-liz\/cal"[^>]*>GitHub<\/a>[\s\S]*?<\/header>/, `${path} must expose the repository in its top navigation`);
     }
     assert.match(guide, /href="\.\/"/);
     assert.match(guide, /id="site"/);
@@ -42,8 +48,29 @@ test('static output preserves the existing PWA without publishing backend code o
       assert.ok((await stat(join(dest, 'data', file))).isFile(), file);
     }
     const files = await readdir(dest);
-    for (const path of ['mcp', '.git', '.github', 'scripts', 'tests.html', 'package.json', 'workday.test.js']) {
+    for (const path of ['mcp', 'account', 'server.mjs', 'server.test.mjs', '.env', '.git', '.github', 'scripts', 'tests.html', 'package.json', 'package-lock.json', 'workday.test.js']) {
       assert.ok(!files.includes(path), path);
     }
   } finally { await rm(dest, { recursive: true }); }
+});
+
+test('account responses never enter the offline service-worker cache', async () => {
+  const handlers = new Map();
+  let cached = 0;
+  runInNewContext(await readFile(new URL('../service-worker.js', import.meta.url), 'utf8'), {
+    URL,
+    self: { location: { origin: 'https://calendar.example' }, addEventListener: (name, handler) => handlers.set(name, handler) },
+    fetch: async () => ({ ok: true, headers: new Headers({ 'cache-control': 'private, no-store' }), clone: () => ({}) }),
+    caches: { open: async () => ({ put: async () => { cached++; } }) },
+  });
+  for (const path of ['/api/account', '/api/watchlist', '/api/auth/callback/github?code=private', '/account-config.json']) {
+    let intercepted = false;
+    handlers.get('fetch')({ request: { method: 'GET', url: `https://calendar.example${path}` }, respondWith: () => { intercepted = true; } });
+    assert.equal(intercepted, false, path);
+  }
+  let pending;
+  handlers.get('fetch')({ request: { method: 'GET', url: 'https://calendar.example/market.html' }, respondWith: promise => { pending = promise; } });
+  await pending;
+  await Promise.resolve();
+  assert.equal(cached, 0);
 });

@@ -31,6 +31,7 @@ git worktree add -b feat/my-change ../cal-my-change origin/main
 | 日期与假期计算 | `workday.js`、`holidays.js`、`calendar.js`、地区配置与 `data/` | 地区周末、补班、年份覆盖、来源口径 |
 | 农历与宜忌 | `lunar-adapter.js`、`vendor/lunar.js`、覆盖层 | 使用 maintenance 的对源验收，不手改生成数据 |
 | 行情 | `market-data.js`、`market.js`、`market.css`、`market.html` | 单位/品种、真实源可用性、缺失值和失效状态 |
+| GitHub 登录与自选同步 | `account/`、`watchlist.js`、`account-config.json` | 独立 Neon、同源 HttpOnly 会话、用户隔离、显式导入与退出恢复本机自选 |
 | 只读 MCP | `mcp/` | 网页独立运行；工具边界与输入验证 |
 | 发布产物与离线 | `scripts/build-static.mjs`、`service-worker.js` | 静态文件白名单与缓存版本 |
 
@@ -53,7 +54,7 @@ git diff --check
 ```
 
 `.github/workflows/test.yml` 是发布检查命令的权威；该文件变化时同步本节。
-`npm test` 含浏览器内的日历套件与行情交互回归；行情请求在专项测试里被拦截为确定性数据，不能据此声称供应商线上可用。
+`npm test` 含真实临时 PostgreSQL 的账户 API/浏览器回归、日历套件与行情交互回归；需先启动 Docker。`npm run test:account` 可单跑账户与自选模型，测试签名会话不是已完成真实 GitHub OAuth 的证据。行情请求在专项测试里被拦截为确定性数据，不能据此声称供应商线上可用。
 浏览器 runner 按摘要轮询完成，不改回 `networkidle0` 等待；新增异步套件用 test-harness 的 `checkAsync`，并在 `tests.html` 中 await 对应入口。
 `node scripts/build-static.mjs` 生成可丢弃的 `dist/`；不要提交生成产物。
 
@@ -101,18 +102,20 @@ JS
 行情改动要在真实网络逐个切换十二项，检查价格/年化收益率、单位、源时间及五项原生日线；国债核对独立数据日与 BP，黄金核对 CNH 口径和双源失败暂停换算，再验自选持久化、断网与恢复刷新。
 不要把截图成功、模拟数据通过或静态类型检查当作功能已经验收。
 
-## 5. MCP 可独立启动与回归
+## 5. 统一后端同时提供网页、账户与 MCP
 
-另开终端，避免与网页预览端口混淆：
+在仓库根安装依赖后，另开终端启动同一个后端：
 
 ```bash
-npm start --prefix mcp
+node scripts/build-static.mjs
+npm start
 ```
 
-默认端口为 10000，可用 `PORT` 改端口；当前服务绑定 `0.0.0.0`，只在可信开发环境运行，不做公网端口映射。
-用实际端口访问 `http://localhost:10000/health`，再通过自己的 MCP 客户端接入本地 `http://localhost:10000/mcp`；`/mcp` 不是普通网页，GET 返回 405 不等于服务故障。
-生产接入方式与工具契约见 [README](../../../README.md)；本地开发不要求调用模型或部署远程服务。
-测试默认命令以 `mcp/package.json` 为准；Cloudflare Worker 兼容文件不表示本次需要发布 Worker。
+默认端口为 8130，可用 `PORT` 改端口；开发绑定 loopback，生产绑定 `0.0.0.0`。未配置任何 `CAL_*` 账户参数时只提供游客网页与公开只读 MCP；仅配置一部分参数会拒绝启动，不静默禁用认证。
+
+用实际端口访问 `/health`、`/market.html` 和 `/mcp`；MCP 只接受无浏览器 Origin 的原生客户端请求，GET 返回 405 不等于故障。账户 API 的会话与 Origin 规则独立，公开 MCP 不获得账户数据访问权限。
+
+`npm start --prefix mcp` 仍可单独调试工具，默认端口 10000；它不是额外的生产部署目标。测试默认命令以根目录与 `mcp/package.json` 为准；Cloudflare Worker 兼容文件不表示本次需要发布 Worker。
 
 ## 完成时区分本地通过与已发布
 

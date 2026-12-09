@@ -17,6 +17,12 @@
 
 两个站点使用同一套前端和假期数据，不依赖 MCP 后端。首次联网访问并成功缓存后，已缓存的页面和数据可离线使用。
 
+## 自选可本机使用，云同步与 MCP 共用一个后端
+
+市场行情页可在「全部行情」中添加或取消品种，再切回「只看自选」。游客自选保存在当前浏览器；云同步使用本项目专属的 GitHub OAuth App 和 Neon PostgreSQL，与公开只读 MCP 共用一个后端进程，但不向 MCP 暴露账户数据，也不与其他项目共用账户数据。首次登录不会自动覆盖或合并，用户可明确导入本机自选；退出后恢复游客列表。
+
+云同步入口由 `account-config.json` 配置，默认 `origin: null` 表示尚未启用；这时网站仍可完整使用本机自选。配置后从两个静态站进入同一个云同步站点登录，不依赖跨站 Cookie。部署与真实 OAuth 验收见 [统一后端与账户发布](.agents/skills/cal-release/SKILL.md#5-日历账户与-mcp-共用一个免费后端按应用隔离工作区)。
+
 ## 用 MCP 查假期和算工作日
 
 **MCP 使用 Render 上的公开只读服务。** 在支持 **Streamable HTTP** 的客户端中添加 `https://moyu-calendar-mcp.onrender.com/mcp`，无需 API Key 或 OAuth。MCP 服务本身不调用模型；AI 客户端仍按自己的规则计费。

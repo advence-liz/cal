@@ -12,9 +12,25 @@
   <link rel="stylesheet" href="market.css">
 </head>
 <body>
-  <header class="topbar market-topbar">
+  <header class="topbar market-topbar account-topbar">
     <a href="./" data-market-en="‹ Back to calendar">‹ 返回日历</a>
-    <button type="button" id="market-language" class="language-toggle">English</button>
+    <div class="topbar-links">
+      <a class="language-toggle repository-link" href="https://github.com/advence-liz/cal" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <button type="button" id="market-language" class="language-toggle">English</button>
+    </div>
+    <div class="account-header">
+      <button type="button" id="market-account-login" class="account-login" aria-controls="market-account-menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span id="market-account-login-label">登录</span></button>
+      <button type="button" id="market-account-avatar" class="account-avatar" aria-controls="market-account-menu" aria-expanded="false" hidden></button>
+      <div id="market-account-menu" class="account-menu" hidden>
+        <p id="market-account-status" role="status" aria-live="polite"></p>
+        <div class="account-menu__actions">
+          <button type="button" id="market-account-sync"></button>
+          <button type="button" id="market-account-import" hidden></button>
+          <button type="button" id="market-account-logout" hidden></button>
+        </div>
+        <p id="market-account-note" class="hint"></p>
+      </div>
+    </div>
   </header>
   <main class="market-terminal" id="market-terminal">
     <header class="market-heading">
@@ -30,7 +46,7 @@
             <button type="button" id="market-filter-all" aria-pressed="false" data-market-en="All markets">全部行情</button>
           </div>
         </div>
-        <p class="hint" data-market-en="Favorites stay in this browser only. Select a name to view details.">自选仅保存在此浏览器；点击品种名称查看详情。</p>
+        <p class="hint" data-market-en="Guest favorites stay in this browser; sign in to sync across devices. Select a name to view details.">未登录时自选保存在本机；登录后可跨设备同步。点击品种名称查看详情。</p>
         <table>
           <thead><tr><th scope="col" data-market-en="Instrument">品种</th><th scope="col" data-market-en="Quote">最新报价</th><th scope="col" data-market-en="Daily change">日变化</th><th scope="col" data-market-en="Favorite">自选</th></tr></thead>
           <tbody id="market-overview-rows"></tbody>
