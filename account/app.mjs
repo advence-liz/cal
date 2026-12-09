@@ -118,7 +118,7 @@ export async function createAccountApp({ pool, origin, secret, github, productio
   });
   app.get('/api/account', limited(async (req, res) => {
     const session = await sessionFor(req);
-    res.json({ user: session ? { id: session.user.id, name: session.user.name } : null });
+    res.json({ user: session ? { id: session.user.id, name: session.user.name, image: session.user.image ?? null } : null });
   }));
   app.get('/api/watchlist', signedIn(async (_req, res, userId) => res.json({ ids: await store.read(userId) })));
   app.use('/api/watchlist', (req, res, next) => {

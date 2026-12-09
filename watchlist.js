@@ -5,6 +5,13 @@ const known = new Set(INSTRUMENTS.map(instrument => instrument.id));
 const clean = ids => [...new Set(ids.filter(id => known.has(id)))];
 const valid = ids => Array.isArray(ids) && ids.length <= known.size && ids.every(id => known.has(id));
 
+function avatarURL(value) {
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://avatars.githubusercontent.com' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
 async function jsonRequest(path, body, signal, accountId) {
   const response = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -57,7 +64,7 @@ export function createWatchlist({ origin, storage, request = jsonRequest, onChan
         if (account?.user === null) { user = null; cloud = []; status = 'guest'; return; }
         if (typeof account?.user?.id !== 'string' || !account.user.id || typeof account.user.name !== 'string') throw Error('Invalid account');
         if (user?.id !== account.user.id) { cloud = []; ready = false; }
-        user = { id: account.user.id, name: account.user.name };
+        user = { id: account.user.id, name: account.user.name, image: avatarURL(account.user.image) };
         const ids = cloudIds(await call('api/watchlist', undefined, account.user.id));
         cloud = ids; ready = true; status = 'synced';
       });

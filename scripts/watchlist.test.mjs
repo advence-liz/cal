@@ -54,6 +54,28 @@ test('sign-in loads cloud preferences without uploading or leaking them into gue
   assert.deepEqual(model.ids, ['nasdaq']);
 });
 
+test('GitHub avatars are retained in memory, updated on sync and cleared on sign-out', async () => {
+  const user = { id: 'u1', name: 'Account one', image: 'https://avatars.githubusercontent.com/u/123?v=4' };
+  const { model, values } = fixture({ user });
+  await model.connect();
+  assert.equal(model.user.image, user.image);
+  user.image = 'https://avatars.githubusercontent.com/u/456?v=4';
+  await model.connect();
+  assert.equal(model.user.image, user.image);
+  assert.equal([...values.values()].some(value => value.includes('avatars.githubusercontent.com')), false);
+  await model.logout();
+  assert.equal(model.user, null);
+});
+
+test('missing or untrusted avatars never block sign-in or load arbitrary image origins', async () => {
+  for (const image of [undefined, null, '', 'not a URL', 'http://avatars.githubusercontent.com/u/123', 'https://avatars.githubusercontent.com.evil.example/u/123', 'https://untrusted.example/avatar.png', 'https://user:password@avatars.githubusercontent.com/u/123', 'data:image/svg+xml,<svg/>', 'javascript:alert(1)']) {
+    const { model } = fixture({ user: { id: 'u1', name: 'Account one', image } });
+    assert.equal(await model.connect(), true);
+    assert.equal(model.user.image, null);
+    assert.equal(model.ready, true);
+  }
+});
+
 test('sync failure never claims a successful save, and expired sessions cannot write as another user', async () => {
   const { model, fail } = fixture({ user: { id: 'u1', name: 'Account one' } });
   await model.connect();

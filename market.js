@@ -156,6 +156,16 @@ function setupAccountHeader(onChange = () => {}) {
   const accountNote = document.querySelector('#market-account-note');
   const host = document.querySelector('.account-header');
   const avatar = document.querySelector('#market-account-avatar');
+  const initial = make('span');
+  initial.setAttribute('aria-hidden', 'true');
+  const image = make('img');
+  image.alt = '';
+  image.width = image.height = 40;
+  image.referrerPolicy = 'no-referrer';
+  image.hidden = true;
+  image.addEventListener('load', () => { image.hidden = image.currentSrc !== model.user?.image || !image.naturalWidth; });
+  image.addEventListener('error', () => { image.hidden = true; });
+  avatar.append(initial, image);
   const menu = document.querySelector('#market-account-menu');
   function close(focus = false) {
     menu.hidden = true;
@@ -180,7 +190,13 @@ function setupAccountHeader(onChange = () => {}) {
     const remote = model.accountOrigin && model.accountOrigin !== location.origin;
     login.hidden = Boolean(model.user);
     avatar.hidden = !model.user;
-    avatar.textContent = Array.from(model.user?.name.trim() || '?')[0].toLocaleUpperCase();
+    initial.textContent = Array.from(model.user?.name.trim() || '?')[0].toLocaleUpperCase();
+    const source = model.user?.image ?? null;
+    if (image.getAttribute('src') !== source) {
+      image.hidden = true;
+      if (source) image.src = source;
+      else image.removeAttribute('src');
+    }
     avatar.setAttribute('aria-label', model.user ? `${model.user.name} · ${t('账户菜单', 'Account menu')}` : t('账户菜单', 'Account menu'));
     importButton.hidden = logout.hidden = !model.user;
     login.disabled = model.busy;
