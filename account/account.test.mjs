@@ -14,6 +14,7 @@ import { startTestDatabase } from './test-database.mjs';
 
 let pool, runtime, server, base, user, other, cookie, staticDir, database;
 const secret = 'local-test-session-signing-value-only';
+const avatarUrl = 'https://avatars.githubusercontent.com/u/123?v=4';
 const request = (path, options = {}) => fetch(new URL(path, base), { ...options, headers: { 'x-cal-account': user?.id ?? '', ...options.headers } });
 const write = (path, body, session = cookie, origin = base) => request(path, {
   method: 'POST', headers: { origin, cookie: session, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -32,7 +33,7 @@ before(async () => {
   runtime = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false, staticDir });
   server.on('request', await createApp({ accountApp: runtime.app, staticDir }));
   const context = await runtime.auth.$context;
-  user = await context.internalAdapter.createUser({ name: 'First test user', email: 'first@example.test', emailVerified: true });
+  user = await context.internalAdapter.createUser({ name: 'First test user', email: 'first@example.test', emailVerified: true, image: avatarUrl });
   other = await context.internalAdapter.createUser({ name: 'Second test user', email: 'second@example.test', emailVerified: true });
   const session = await context.internalAdapter.createSession(user.id);
   const signature = createHmac('sha256', secret).update(session.token).digest('base64');
@@ -55,7 +56,7 @@ test('public configuration is safe and all account responses are private/no-stor
   const config = await request('/account-config.json');
   assert.deepEqual(await config.json(), { origin: base });
   const signedIn = await request('/api/account', { headers: { cookie } });
-  assert.deepEqual(await signedIn.json(), { user: { id: user.id, name: user.name } });
+  assert.deepEqual(await signedIn.json(), { user: { id: user.id, name: user.name, image: avatarUrl } });
 });
 
 test('calendar MCP shares the account port without accepting browser origins or exposing accounts', async () => {
@@ -365,6 +366,72 @@ test('signed-in header avatar has an accessible, bounded menu on both pages', { 
       await page.click('#market-account-avatar');
       await page.waitForFunction(() => document.querySelector('#market-account-logout')?.textContent === 'Sign out');
       await page.keyboard.press('Escape');
+    }
+  } finally { await browser.close(); }
+});
+
+test('GitHub header images load once, fall back on failure and disappear on sign-out', { timeout: 60000 }, async () => {
+  const context = await runtime.auth.$context;
+  const { default: puppeteer } = await import('puppeteer');
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+  try {
+    for (const path of ['/', '/market.html']) {
+      for (const mode of ['loaded', 'failed']) {
+        const browserContext = await browser.createBrowserContext();
+        const session = await context.internalAdapter.createSession(user.id);
+        const signature = createHmac('sha256', secret).update(session.token).digest('base64');
+        await browserContext.setCookie({ name: 'cal-account.session_token', value: encodeURIComponent(`${session.token}.${signature}`), domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' });
+        const page = await browserContext.newPage();
+        const errors = [], imageReferrers = [];
+        let imageRequests = 0;
+        page.on('pageerror', error => errors.push(error.message));
+        await page.setRequestInterception(true);
+        page.on('request', request => {
+          if (request.url() === avatarUrl) {
+            imageRequests++;
+            imageReferrers.push(request.headers().referer || '');
+            if (mode === 'failed') void request.abort();
+            else void request.respond({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4l8AAAAASUVORK5CYII=', 'base64') });
+          } else if (new URL(request.url()).origin === base) void request.continue();
+          else void request.abort();
+        });
+        await page.goto(`${base}${path}`);
+        await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('已同步'));
+        await page.waitForSelector('#market-account-avatar img');
+        await page.waitForFunction(() => document.querySelector('#market-account-avatar img').complete);
+        assert.equal(imageRequests, 1);
+        assert.deepEqual(imageReferrers, ['']);
+        const image = await page.$eval('#market-account-avatar img', el => ({ src: el.src, hidden: el.hidden, loaded: el.naturalWidth > 0, alt: el.alt, referrerPolicy: el.referrerPolicy }));
+        assert.deepEqual(image, { src: avatarUrl, hidden: mode === 'failed', loaded: mode === 'loaded', alt: '', referrerPolicy: 'no-referrer' });
+        assert.equal(await page.$eval('#market-account-avatar', el => el.textContent.trim()), 'F');
+        for (const width of [1600, 1280, 390, 320]) {
+          await page.setViewport({ width, height: 900 });
+          for (const theme of ['light', 'dark']) {
+            await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+            const dimensions = await page.$eval('#market-account-avatar', el => ({ width: el.offsetWidth, height: el.offsetHeight, radius: getComputedStyle(el).borderRadius }));
+            assert.deepEqual(dimensions, { width: 40, height: 40, radius: '50%' });
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+            if (process.env.CAL_ACCOUNT_SCREENSHOTS && width === 390) {
+              await page.waitForFunction(() => document.getAnimations().length === 0);
+              await page.screenshot({ path: join(process.env.CAL_ACCOUNT_SCREENSHOTS, `avatar-${path === '/' ? 'home' : 'market'}-${mode}-${theme}.png`) });
+            }
+          }
+        }
+        await page.click(path === '/' ? '#languageToggle' : '#market-language');
+        await page.click('#market-account-avatar');
+        await page.click('#market-account-sync');
+        await page.waitForFunction(() => !document.querySelector('#market-account-sync').disabled);
+        assert.equal(imageRequests, 1);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'market-account-avatar');
+        await page.click('#market-account-avatar');
+        await page.click('#market-account-logout');
+        await page.waitForFunction(() => !document.querySelector('#market-account-login').hidden);
+        assert.equal(await page.$eval('#market-account-avatar img', el => el.getAttribute('src')), null);
+        assert.equal(await page.$eval('#market-account-avatar', el => el.hidden), true);
+        assert.deepEqual(errors, []);
+        await browserContext.close();
+      }
     }
   } finally { await browser.close(); }
 });
