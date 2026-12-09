@@ -233,11 +233,19 @@ test('guest login lives in both top-right headers and hands favorites to GitHub 
       await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('未登录'));
       assert.equal(await page.$eval('#market-account-login', el => Boolean(el.closest('body > header'))), true);
       assert.equal(await page.$('#market-overview #market-account-login'), null);
+      const repository = await page.$eval('body > header .repository-link', el => ({ href: el.href, target: el.target, rel: el.rel, text: el.textContent }));
+      assert.equal(repository.href, 'https://github.com/advence-liz/cal');
+      assert.equal(repository.target, '_blank');
+      assert.ok(repository.rel.includes('noopener') && repository.rel.includes('noreferrer'));
+      assert.equal(repository.text, 'GitHub');
       for (const width of [1600, 1280, 390, 320]) {
         await page.setViewport({ width, height: 900 });
         const box = await page.$eval('#market-account-login', el => { const r = el.getBoundingClientRect(); return { top: r.top, right: r.right, width: r.width, height: r.height }; });
         assert.ok(box.top <= 24 && width - box.right <= 25, `Header corner: ${path}/${width}`);
         assert.ok(box.width >= 40 && box.height >= 40);
+        const repoBox = await page.$eval('body > header .repository-link', el => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, height: r.height, headerBottom: el.closest('header').getBoundingClientRect().bottom }; });
+        assert.ok(repoBox.top >= 0 && repoBox.bottom <= repoBox.headerBottom && repoBox.height >= 30, `Visible repository entry: ${path}/${width}`);
+        assert.ok(repoBox.left >= 15 && repoBox.right <= width - 15);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         if (shots && width !== 320) await page.screenshot({ path: join(shots, `guest-${path === '/' ? 'home' : 'market'}-${width}.png`) });
       }

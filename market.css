@@ -24,7 +24,11 @@
 .market-overview__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
 .market-overview__filters { display: flex; gap: .3rem; }
 .account-topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-.account-topbar > .topbar-right, .account-topbar > .language-toggle { justify-self: end; }
+.account-topbar > .topbar-right, .account-topbar > .topbar-links { justify-self: end; }
+.account-topbar > .topbar-right { min-width: 0; flex-wrap: wrap; }
+.topbar-links { display: flex; align-items: center; gap: .6rem; }
+.topbar .repository-link { color: var(--market-accent); background: var(--market-tint); border-color: currentColor; font-weight: 600; text-decoration: none; }
+.topbar .repository-link:focus-visible { outline: 2px solid var(--today); outline-offset: 3px; }
 .account-header { position: relative; align-self: start; justify-self: end; z-index: 20; }
 .account-header [hidden] { display: none; }
 .account-header button { min-width: 40px; min-height: 40px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; }
@@ -45,6 +49,11 @@
   .account-topbar:not(.market-topbar) > .account-header { grid-column: 2; grid-row: 1; }
   .account-topbar .topbar-brand { min-width: 0; }
   .account-topbar .topbar-brand-row { flex-wrap: wrap; gap: .25rem .85rem; }
+}
+@media (max-width: 480px) {
+  .market-topbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .market-topbar > .topbar-links { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  .market-topbar > .account-header { grid-column: 2; grid-row: 1; }
 }
 .market-overview button:disabled { opacity: .6; cursor: not-allowed; }
 .market-overview button { min-height: 36px; padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: .75rem; cursor: pointer; }

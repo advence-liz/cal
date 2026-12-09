@@ -26,6 +26,9 @@ test('static output preserves the existing PWA without publishing backend code o
     for (const [path, html] of [['index.html', home], ['guide.html', guide], ['market.html', market]]) {
       assert.match(html, /<footer\b[^>]*>[\s\S]*?<a href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer">GitHub<\/a>[\s\S]*?<\/footer>/, `${path} must link to the project repository in its footer`);
     }
+    for (const [path, html] of [['index.html', home], ['market.html', market]]) {
+      assert.match(html, /<header\b[^>]*class="[^"]*topbar[^"]*"[^>]*>[\s\S]*?<a\b[^>]*href="https:\/\/github\.com\/advence-liz\/cal"[^>]*>GitHub<\/a>[\s\S]*?<\/header>/, `${path} must expose the repository in its top navigation`);
+    }
     assert.match(guide, /href="\.\/"/);
     assert.match(guide, /id="site"/);
     assert.match(guide, /id="mcp"/);
