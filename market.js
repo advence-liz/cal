@@ -1,5 +1,5 @@
 import { LANGUAGE_KEY, setLanguage, getLanguage, t } from './i18n.js';
-import { INSTRUMENTS, fetchQuotes, fetchHistory } from './market-data.js';
+import { INSTRUMENTS, fetchQuotes, fetchHistory, convertGold } from './market-data.js';
 
 const root = document.documentElement;
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
@@ -48,7 +48,16 @@ function createFeed(render, instruments = INSTRUMENTS, afterRefresh = () => {}) 
 function quoteStatus(state, id) {
   if (!navigator.onLine) return state.quotes.has(id) ? t('离线 · 保留上次报价', 'Offline · Last quote') : t('离线 · 暂无报价', 'Offline · No quote');
   if (state.missing.has(id)) return state.quotes.has(id) ? t('更新失败 · 保留上次报价', 'Update failed · Last quote') : t('报价暂不可用', 'Quote unavailable');
-  return state.quotes.has(id) ? t('可能延迟', 'May be delayed') : t('加载中…', 'Loading…');
+  if (!state.quotes.has(id)) return t('加载中…', 'Loading…');
+  const instrument = INSTRUMENTS.find(i => i.id === id);
+  if (instrument?.daily) return t('日线参考 · 当日未必收盘', 'Daily reference · Session may be open');
+  return instrument?.kind === 'yield' ? t('日频参考', 'Daily reference') : t('可能延迟', 'May be delayed');
+}
+function dailyChange(instrument, q) {
+  const value = instrument.kind === 'yield' ? q?.changeBp : q?.changePercent;
+  if (value == null) return '—';
+  const formatted = new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(value);
+  return `${formatted}${instrument.kind === 'yield' ? ' BP' : '%'}`;
 }
 
 function setupHome(container) {
@@ -126,6 +135,89 @@ function renderHistory(container, points, instrument) {
   container.append(svg, tooltip, make('p', 'hint', t('当日未收盘时，最后一点为最新价；其余为历史收盘价。', 'When the session is open, the last point is the latest price; other points are historical closes.')), details);
 }
 
+function setupOverview() {
+  const key = 'cal:market-favorites';
+  let favorites = new Set(['shanghai', 'nasdaq', 'gold']);
+  try {
+    const stored = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(stored)) favorites = new Set(stored.filter(id => INSTRUMENTS.some(i => i.id === id)));
+  } catch { /* preferences are optional */ }
+  let showAll = false, latestState;
+  const body = document.querySelector('#market-overview-rows');
+  const favoriteFilter = document.querySelector('#market-filter-favorites');
+  const allFilter = document.querySelector('#market-filter-all');
+  const rows = INSTRUMENTS.map(instrument => {
+    const row = make('tr'); row.dataset.instrument = instrument.id;
+    const heading = make('th'); heading.scope = 'row';
+    const link = make('a'); link.href = `#${instrument.id}`;
+    link.addEventListener('click', () => { if (location.hash === link.hash) document.querySelector('#market-active').focus(); });
+    const timestamp = make('small'); timestamp.title = instrument.timeZone;
+    heading.append(link, timestamp);
+    const quoteCell = make('td'), value = make('span', 'market-overview-price'), unit = make('small');
+    quoteCell.append(value, unit);
+    const dailyCell = make('td'), change = make('span', 'market-overview-change'), status = make('small');
+    dailyCell.append(change, status);
+    const favoriteCell = make('td'), button = make('button'); button.type = 'button'; button.dataset.favoriteId = instrument.id;
+    button.addEventListener('click', () => {
+      if (favorites.has(instrument.id)) favorites.delete(instrument.id); else favorites.add(instrument.id);
+      try { localStorage.setItem(key, JSON.stringify([...favorites])); } catch { /* preferences are optional */ }
+      render(latestState);
+      if (row.hidden) favoriteFilter.focus();
+    });
+    favoriteCell.append(button); row.append(heading, quoteCell, dailyCell, favoriteCell); body.append(row);
+    return { instrument, row, link, timestamp, value, unit, change, status, button };
+  });
+  function render(state) {
+    latestState = state;
+    for (const { instrument, row, link, timestamp, value, unit, change, status, button } of rows) {
+      const q = state.quotes.get(instrument.id), selected = favorites.has(instrument.id);
+      row.hidden = !showAll && !selected;
+      link.textContent = t(...instrument.name);
+      timestamp.textContent = q?.asOf || '—';
+      value.textContent = q ? price(instrument, q.price) : '—';
+      unit.textContent = t(...instrument.unit);
+      change.textContent = dailyChange(instrument, q);
+      status.textContent = quoteStatus(state, instrument.id);
+      button.textContent = selected ? t('已选', 'Saved') : t('添加', 'Add');
+      button.setAttribute('aria-pressed', String(selected));
+      button.setAttribute('aria-label', `${selected ? t('取消自选', 'Remove favorite') : t('加入自选', 'Add favorite')} · ${t(...instrument.name)}`);
+    }
+    favoriteFilter.setAttribute('aria-pressed', String(!showAll));
+    allFilter.setAttribute('aria-pressed', String(showAll));
+    document.querySelector('#market-overview-empty').hidden = showAll || favorites.size > 0;
+  }
+  favoriteFilter.addEventListener('click', () => { showAll = false; render(latestState); });
+  allFilter.addEventListener('click', () => { showAll = true; render(latestState); });
+  return render;
+}
+
+function setupGoldConverter() {
+  const grams = document.querySelector('#market-gold-grams');
+  const perGram = document.querySelector('#market-gold-per-gram');
+  const total = document.querySelector('#market-gold-total');
+  const status = document.querySelector('#market-gold-status');
+  const times = document.querySelector('#market-gold-times');
+  let latestState;
+  function render(state) {
+    latestState = state;
+    const gold = state.quotes.get('gold'), exchange = state.quotes.get('usd-cnh');
+    const unavailable = !navigator.onLine || ['gold', 'usd-cnh'].some(id => state.missing.has(id));
+    const rate = !unavailable && gold && exchange ? convertGold(gold.price, exchange.price, 1) : null;
+    const amount = rate ? convertGold(gold.price, exchange.price, grams.valueAsNumber) : null;
+    const format = value => new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+    perGram.textContent = rate ? format(rate.perGram) : '—';
+    total.textContent = amount ? format(amount.total) : '—';
+    if (!navigator.onLine) status.textContent = t('离线，暂不换算；联网后自动更新。', 'Offline; conversion is paused until reconnected.');
+    else if (unavailable) status.textContent = t('金价或汇率更新失败，暂不换算，避免混用新旧报价。', 'Gold or FX update failed. Conversion paused to avoid mixing old and new quotes.');
+    else if (!rate) status.textContent = state.loading ? t('正在获取金价和汇率…', 'Loading gold and FX quotes…') : t('金价或离岸汇率暂不可用。', 'Gold or offshore FX quote unavailable.');
+    else if (!amount) status.textContent = t('请输入大于 0 克的有效重量。', 'Enter a valid weight greater than 0 grams.');
+    else status.textContent = state.loading ? t('正在更新，当前为上次估算。', 'Updating; showing the previous estimate.') : t('采用离岸汇率日线参考值估算，非实时换汇价。', 'Estimated using a daily offshore FX reference, not a live exchange rate.');
+    times.textContent = `${t('金价时间', 'Gold time')}: ${gold?.asOf || '—'} (Asia/Shanghai)\n${t('USD/CNH 日线日期', 'USD/CNH daily date')}: ${exchange?.asOf || '—'}\n${t('当日日线可能尚未收盘；两项来源并非同一时刻。', 'The current daily bar may be open; sources are not synchronized.')}`;
+  }
+  grams.addEventListener('input', () => render(latestState));
+  return render;
+}
+
 function setupMarket(terminal) {
   try {
     setLanguage(localStorage.getItem(LANGUAGE_KEY));
@@ -137,26 +229,36 @@ function setupMarket(terminal) {
   const chart = document.querySelector('#market-chart');
   const fallback = document.querySelector('#market-source');
   const labels = [...document.querySelectorAll('[data-market-en]')].map(el => [el, [el.textContent, el.dataset.marketEn]]);
+  const renderOverview = setupOverview();
+  const renderGold = setupGoldConverter();
   const links = new Map();
   const historyCache = new Map();
   let historyRequest, generation = 0;
   const active = () => INSTRUMENTS.find(i => location.hash === `#${i.id}`) || INSTRUMENTS[1];
-  for (const [index, name] of [['0', ['股指','Indices']], ['1',['商品','Commodities']], ['2',['外汇','FX']]]) {
+  for (const [index, name] of [['0', ['股指','Indices']], ['1',['商品','Commodities']], ['2',['外汇','FX']], ['3',['国债收益率','Treasury yields']]]) {
     const group = make('section'), heading = make('h3'), list = make('ul');
     labels.push([heading, name]);
     for (const instrument of INSTRUMENTS.filter(i => i.group === Number(index))) {
       const row = make('li'), link = make('a'); link.href = `#${instrument.id}`;
+      link.addEventListener('click', () => { if (location.hash === link.hash) document.querySelector('#market-active').focus(); });
       labels.push([link, instrument.name]); links.set(instrument.id, link); row.append(link); list.append(row);
     }
     group.append(heading, list); nav.append(group);
   }
   function renderQuote(state) {
+    renderOverview(state);
+    renderGold(state);
     const instrument = active(), q = state.quotes.get(instrument.id);
     document.querySelector('#market-price').textContent = q ? price(instrument, q.price) : '—';
     document.querySelector('#market-unit').textContent = t(...instrument.unit);
-    const baseline = instrument.id === 'wti' ? t('较前结算', 'vs previous settlement') : t('较前收盘', 'vs previous close');
-    document.querySelector('#market-daily').textContent = q ? `${baseline} ${q.change >= 0 ? '+' : ''}${price(instrument, q.change)} (${q.changePercent >= 0 ? '+' : ''}${q.changePercent.toFixed(2)}%)` : t('暂无有效报价', 'No valid quote');
-    document.querySelector('#market-quote-time').textContent = q ? `${t('报价时间', 'Quote time')}: ${q.asOf} (${instrument.timeZone})` : '';
+    if (instrument.kind === 'yield') {
+      document.querySelector('#market-daily').textContent = q?.changeBp != null ? `${t('较上一有效数据日', 'vs previous observation')} ${dailyChange(instrument, q)} (${q.previousAsOf})` : t('暂无可比前值', 'No previous observation');
+      document.querySelector('#market-quote-time').textContent = q ? `${t('数据日期', 'Observation date')}: ${q.asOf}` : '';
+    } else {
+      const baseline = instrument.daily ? t('较上一日线', 'vs previous daily bar') : instrument.id === 'wti' ? t('较前结算', 'vs previous settlement') : t('较前收盘', 'vs previous close');
+      document.querySelector('#market-daily').textContent = q?.changePercent != null ? `${baseline} ${q.change >= 0 ? '+' : ''}${price(instrument, q.change)} (${q.changePercent >= 0 ? '+' : ''}${q.changePercent.toFixed(2)}%)${instrument.daily ? ` (${q.previousAsOf})` : ''}` : t('暂无可比前值', 'No previous observation');
+      document.querySelector('#market-quote-time').textContent = q ? instrument.daily ? `${t('数据日期', 'Observation date')}: ${q.asOf}` : `${t('报价时间', 'Quote time')}: ${q.asOf} (${instrument.timeZone})` : '';
+    }
     document.querySelector('#market-quote-status').textContent = quoteStatus(state, instrument.id);
     document.querySelector('#market-refresh').disabled = state.loading || !navigator.onLine;
   }
@@ -181,6 +283,8 @@ function setupMarket(terminal) {
         renderHistory(chart, points, instrument);
       } catch { if (current === generation) chart.replaceChildren(make('p', 'hint', t('历史数据加载失败；可刷新重试或查看来源。', 'History unavailable. Refresh to retry or open the source.'))); }
       finally { if (current === generation) historyRequest = null; }
+    } else if (instrument.kind === 'yield') {
+      chart.append(make('p', 'hint', t('日频参考年化收益率，并非债券价格或实时成交。BP 为基点：1 BP = 0.01 个百分点；变化相对上一有效数据日。', 'Daily reference annual yield, not a bond price or live trade. One basis point (BP) is 0.01 percentage point; changes compare the previous valid observation.')));
     } else if (instrument.chartSymbol) {
       chart.append(make('p', 'hint', t('以下为 TradingView 参考图，供应商可能不同；图内涨跌随所选区间变化。', 'Reference chart from TradingView; provider may differ. Chart change follows its selected range.')));
       const url = new URL('https://www.tradingview-widget.com/embed-widget/symbol-overview/');
@@ -206,7 +310,7 @@ function setupMarket(terminal) {
   }
   languageButton.addEventListener('click', () => { setLanguage(t('en','zh-CN')); try { localStorage.setItem(LANGUAGE_KEY,getLanguage()); } catch { /* optional */ } renderLanguage(); });
   document.querySelector('#market-refresh').addEventListener('click', () => { void feed.refresh(); historyCache.delete(active().id); void renderChart(); });
-  window.addEventListener('hashchange', select);
+  window.addEventListener('hashchange', () => { select(); document.querySelector('#market-active').focus(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { generation++; historyRequest?.abort(); } else void renderChart(); });
   window.addEventListener('offline', () => { generation++; historyRequest?.abort(); chart.replaceChildren(make('p','hint',t('离线，走势暂不可用','Offline; history unavailable'))); });
   window.addEventListener('online', () => { void renderChart(); });

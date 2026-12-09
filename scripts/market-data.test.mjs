@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, parseOffshoreHistory, fetchHistory, fetchQuotes } from '../market-data.js';
+import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, parseOffshoreHistory, fetchHistory, fetchQuotes, convertGold, parseTreasuryYields } from '../market-data.js';
 
 function indexRow(code, last = '24026.10', previous = '23826.04') {
   const f = Array(34).fill('0');
@@ -8,9 +8,9 @@ function indexRow(code, last = '24026.10', previous = '23826.04') {
   return f.join('~');
 }
 const row = (code, fields) => `v_${code}="${fields}";`;
-test('all nine entries have explicit units, sources and exact instrument types', () => {
-  assert.equal(INSTRUMENTS.length, 9);
-  assert.equal(new Set(INSTRUMENTS.map(i => i.id)).size, 9);
+test('all twelve entries have explicit units, sources and exact instrument types', () => {
+  assert.equal(INSTRUMENTS.length, 12);
+  assert.equal(new Set(INSTRUMENTS.map(i => i.id)).size, INSTRUMENTS.length);
   assert.equal(INSTRUMENTS.find(i => i.id === 'nasdaq').code, 'us.IXIC');
   assert.equal(INSTRUMENTS.find(i => i.id === 'sp500').code, 'us.INX');
   assert.match(INSTRUMENTS.find(i => i.id === 'wti').name[0], /期货/);
@@ -35,11 +35,34 @@ test('spot metals and WTI futures parse commodity fields and source date', () =>
   assert.equal(q.price, 3767.3); assert.equal(q.changePercent, .23);
   assert.equal(q.asOf, '2026-12-09 11:34:00');
 });
-test('CNH precision is dynamic and never substitutes onshore CNY', () => {
-  const q = parseOffshore({ data: { f43: 66760, f59: 4, f60: 66752, f58: '美元兑离岸人民币', f86: 1796787354, f169: 8, f170: 1 } });
-  assert.equal(q.price, 6.676); assert.equal(q.changePercent, .01);
-  assert.equal(parseOffshore({data: {f43: '-', f59: 4, f60: 66752}}), null);
-  assert.equal(parseOffshore({data: {f43: 66760, f59: 4, f60: 66752, f58: '美元人民币'}}), null);
+test('CNH reference uses dated daily closes and never substitutes onshore CNY', async () => {
+  const payload = {rc:0,data:{code:'USDCNH',market:133,klines:['2026-12-09,6.7,6.6762,6.8,6.6,0','2026-12-08,6.68,6.6752,6.7,6.6,0']}};
+  const q = parseOffshore(payload);
+  assert.equal(q.price, 6.6762);
+  assert.equal(q.asOf, '2026-12-09');
+  assert.equal(q.previousAsOf, '2026-12-08');
+  assert.ok(Math.abs(q.changePercent - (6.6762 / 6.6752 - 1) * 100) < 1e-10);
+  assert.equal(parseOffshore({...payload,data:{...payload.data,code:'USDCNY'}}), null);
+  assert.equal(parseOffshore({...payload,data:{...payload.data,market:1}}), null);
+  const single = parseOffshore({...payload,data:{...payload.data,klines:[payload.data.klines[0]]}});
+  assert.equal(single.price, 6.6762);
+  assert.equal(single.changePercent, null);
+  assert.equal(single.previousAsOf, null);
+  let requested;
+  const result = await fetchQuotes({instruments:INSTRUMENTS.filter(i => i.id === 'usd-cnh'),fetcher:async url => {requested = String(url); return Response.json(payload);}});
+  assert.match(requested, /push2his\.eastmoney\.com/);
+  assert.equal(result.quotes.get('usd-cnh').price, 6.6762);
+});
+test('invalid newest CNH bars fail the refresh instead of mixing an older FX rate with new gold', () => {
+  const history = ['2026-12-07,6.68,6.6771', '2026-12-08,6.68,6.6762'];
+  for (const date of ['2026-12-08', '2026-12-09']) {
+    for (const close of ['0', '', '-', 'Infinity', '-1']) {
+      const payload = {rc:0,data:{code:'USDCNH',market:133,klines:[...history, `${date},6.68,${close}`]}};
+      assert.equal(parseOffshore(payload), null);
+      assert.ok(parseOffshoreHistory(payload).length > 0, 'Charts may still show valid historical observations');
+    }
+  }
+  assert.equal(parseOffshore({rc:0,data:{code:'USDCNH',market:133,klines:['2026-12-06,6.68,0', ...history]}}).asOf, '2026-12-08');
 });
 test('historical closing price is field 2, not open or high; invalid rows omitted', () => {
   assert.deepEqual(parseHistory({ code: 0, data: {'us.IXIC': { day: [['2026-12-08','23900','24026.1','24086','23804','100'],['bad','1','2']] }}}, 'us.IXIC'), [{date:'2026-12-08',close:24026.1}]);
@@ -65,7 +88,7 @@ test('cancelled requests preserve the caller abort signal', async () => {
   const fetcher = async (url, options) => { assert.equal(options.signal.aborted, true); throw options.signal.reason; };
   const result = await fetchQuotes({ fetcher, signal: controller.signal });
   assert.equal(result.quotes.size, 0);
-  assert.equal(result.errors.length, 2);
+  assert.equal(result.errors.length, 3);
 });
 test('impossible dates are rejected across all quote and history formats', () => {
   for (const date of ['00000000000000', '2026-02-30 12:00:00', '2026-12-09 99:99:99']) {
@@ -74,7 +97,7 @@ test('impossible dates are rejected across all quote and history formats', () =>
   assert.equal(parseTencent(row('hf_XAU', '3767,0.2,0,0,0,0,25:00:00,3758,0,0,0,0,2026-12-09,Gold')).size, 0);
   assert.equal(parseTencent(row('whEURUSD', '310~EURUSD~EURUSD~1.08~0~20260230120000~1.07~0~0~0~0~0~0~0.1')).size, 0);
   assert.deepEqual(parseHistory({code:0,data:{x:{day:[['2026-02-30','1','2'],['2028-02-29','1','3']]}}}, 'x'), [{date:'2028-02-29',close:3}]);
-  for (const f86 of [0, Infinity, 1e20]) assert.equal(parseOffshore({data:{f43:66760,f60:66752,f59:4,f58:'离岸',f86,f170:1}}), null);
+  assert.equal(parseOffshore({rc:0,data:{code:'USDCNH',market:133,klines:['2026-02-30,6.7,6.676,6.8,6.6,0']}}), null);
 });
 test('history is sorted, deduplicated and limited to the latest 60 actual bars', () => {
   const day = Array.from({length:65}, (_, i) => [new Date(Date.UTC(2026,8,i+1)).toISOString().slice(0,10),'1',String(i+1)]).reverse();
@@ -91,8 +114,82 @@ test('offshore history validates CNH identity and uses the close field', async (
   assert.match(requested, /push2his\.eastmoney\.com/); assert.match(requested, /133\.USDCNH/);
   assert.equal(points[0].close, 6.676);
 });
+test('gold converts troy ounces to grams using offshore CNH without rounding intermediate values', () => {
+  const value = convertGold(3774.33, 6.6762, 10);
+  const expected = 3774.33 * 6.6762 / 31.1034768;
+  assert.equal(value.perGram, expected);
+  assert.equal(value.total, expected * 10);
+  assert.deepEqual(convertGold(31.1034768, 7, 2), { perGram: 7, total: 14 });
+});
+test('gold conversion rejects missing quotes, nonpositive weights and nonfinite results', () => {
+  for (const invalid of [undefined, null, '', '7', 0, -1, NaN, Infinity]) {
+    assert.equal(convertGold(invalid, 7, 1), null);
+    assert.equal(convertGold(3000, invalid, 1), null);
+    assert.equal(convertGold(3000, 7, invalid), null);
+  }
+  assert.equal(convertGold(Number.MAX_VALUE, 7, 1), null);
+  assert.equal(convertGold(3000, 7, Number.MAX_VALUE), null);
+});
+
+test('treasury yields keep annual percent units, independent observation dates and BP changes', () => {
+  const result = parseTreasuryYields({ success: true, result: { data: [
+    { SOLAR_DATE: '2026-12-07 00:00:00', EMG00001306: 4.79, EMG00001310: 5.01, EMM00166466: 1.5484 },
+    { SOLAR_DATE: '2026-12-08 00:00:00', EMG00001306: 4.83, EMG00001310: 5.01, EMM00166466: null },
+    { SOLAR_DATE: '2026-12-06 00:00:00', EMM00166466: 1.55 },
+  ] } });
+  assert.equal(result.get('us-treasury-2y').price, 4.83);
+  assert.equal(result.get('us-treasury-2y').asOf, '2026-12-08');
+  assert.ok(Math.abs(result.get('us-treasury-2y').changeBp - 4) < 1e-9);
+  assert.equal(result.get('us-treasury-10y').changeBp, 0);
+  assert.equal(result.get('cn-treasury-10y').asOf, '2026-12-07');
+  assert.equal(result.get('cn-treasury-10y').previousAsOf, '2026-12-06');
+  assert.equal(result.get('cn-treasury-10y').price, 1.5484);
+});
+test('treasury yields allow zero and negative rates without inventing missing or invalid observations', () => {
+  const result = parseTreasuryYields({ success: true, result: { data: [
+    { SOLAR_DATE: '2026-02-30 00:00:00', EMG00001306: 99 },
+    { SOLAR_DATE: '2026-12-08', EMG00001306: 0, EMG00001310: -0.25, EMM00166466: '-' },
+    { SOLAR_DATE: '2026-12-07', EMG00001306: '', EMG00001310: -0.5, EMM00166466: Infinity },
+  ] } });
+  assert.equal(result.get('us-treasury-2y').price, 0);
+  assert.equal(result.get('us-treasury-2y').changeBp, null);
+  assert.equal(result.get('us-treasury-10y').price, -0.25);
+  assert.equal(result.get('us-treasury-10y').changeBp, 25);
+  assert.equal(result.has('cn-treasury-10y'), false);
+  for (const payload of [null, {}, { success: false, result: { data: [] } }, { success: true, result: { data: null } }]) assert.equal(parseTreasuryYields(payload).size, 0);
+});
+test('treasury lookup covers market-specific gaps with a bounded thirty-row window', async () => {
+  const rows = Array.from({length:30}, (_, index) => ({SOLAR_DATE:new Date(Date.UTC(2026,11,8-index)).toISOString().slice(0,10),EMG00001306:4.8,EMG00001310:5,EMM00166466:index === 12 ? 1.55 : index === 15 ? 1.54 : null}));
+  let requests = 0;
+  const result = await fetchQuotes({instruments:INSTRUMENTS.filter(i => i.kind === 'yield'),fetcher:async url => {
+    requests++;
+    const size = Number(new URL(url).searchParams.get('ps'));
+    assert.equal(size, 30);
+    return Response.json({success:true,result:{data:rows.slice(0,size)}});
+  }});
+  assert.equal(requests, 1);
+  assert.equal(result.quotes.get('cn-treasury-10y').asOf, rows[12].SOLAR_DATE);
+  assert.equal(result.quotes.get('cn-treasury-10y').previousAsOf, rows[15].SOLAR_DATE);
+  assert.ok(Math.abs(result.quotes.get('cn-treasury-10y').changeBp - 1) < 1e-9);
+});
+test('quote fetches are capped at two concurrent requests and isolate a failed treasury source', async () => {
+  let active = 0, peak = 0, count = 0;
+  const fetcher = async url => {
+    active++; count++; peak = Math.max(peak, active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    if (String(url).includes('datacenter.eastmoney.com')) throw Error('treasury unavailable');
+    return new Response(String(url).includes('qt.gtimg.cn') ? row('us.IXIC', indexRow('.IXIC')) : '{}');
+  };
+  const result = await fetchQuotes({ fetcher });
+  assert.equal(count, 3);
+  assert.equal(peak, 2);
+  assert.equal(result.quotes.get('nasdaq').price, 24026.1);
+  assert.equal(result.quotes.has('us-treasury-2y'), false);
+});
+
 test('invalid data never creates invented points', () => {
-  assert.equal(parseOffshore({ data: { f43: 0, f60: 66752, f59: 4, f58: '美元兑离岸人民币', f86: 1796787354, f170: 1 } }), null);
+  for (const close of ['0', '-1', '-', '', 'Infinity']) assert.equal(parseOffshore({rc:0,data:{code:'USDCNH',market:133,klines:[`2026-12-08,6.7,${close},6.8,6.6,0`]}}), null);
   assert.deepEqual(parseHistory({code:0, data:{wrong:{day:[['2026-12-08','1','2']]}}}, 'us.INX'), []);
   assert.deepEqual(parseHistory({code:1,data:{'us.INX':{day:[['2026-12-08','1','2']]}}}, 'us.INX'), []);
   assert.equal(parseTencent('v_us.INX="";').size, 0);

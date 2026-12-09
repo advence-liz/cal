@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { INSTRUMENTS } from '../market-data.js';
 
 function quoteRow(code, price, previous, date = '20261209113000') {
   const f = Array(34).fill('0'); f[2] = code; f[3] = String(price); f[4] = String(previous); f[30] = date; f[32] = ((price - previous) / previous * 100).toFixed(2); return f.join('~');
@@ -16,7 +17,7 @@ const fixture = [
 
 export async function testMarket(browser, base) {
   const page = await browser.newPage();
-  let failQuotes = false;
+  let failQuotes = false, failOffshore = false, invalidOffshore = false;
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
@@ -25,8 +26,11 @@ export async function testMarket(browser, base) {
       const url = new URL(request.url());
       const json = body => request.respond({ contentType:'application/json', headers:{'Access-Control-Allow-Origin':'*'}, body:JSON.stringify(body) });
       if (url.hostname === 'qt.gtimg.cn') return failQuotes ? request.abort() : request.respond({ contentType:'text/plain', headers:{'Access-Control-Allow-Origin':'*'}, body:fixture });
-      if (url.hostname === 'push2.eastmoney.com') return failQuotes ? request.abort() : json({data:{f43:66762,f60:66752,f59:4,f58:'美元兑离岸人民币',f86:1796787354,f170:1}});
-      if (url.hostname === 'push2his.eastmoney.com') return json({rc:0,data:{code:'USDCNH',market:133,klines:['2026-12-07,6.7,6.68,6.8,6.6,0','2026-12-08,6.68,6.676,6.7,6.6,0']}});
+      if (url.hostname === 'datacenter.eastmoney.com') return failQuotes ? request.abort() : json({success:true,result:{data:[
+        {SOLAR_DATE:'2026-12-08 00:00:00',EMG00001306:4.83,EMG00001310:5.01,EMM00166466:1.5461},
+        {SOLAR_DATE:'2026-12-07 00:00:00',EMG00001306:4.79,EMG00001310:5.01,EMM00166466:1.5484},
+      ]}});
+      if (url.hostname === 'push2his.eastmoney.com') return failQuotes || failOffshore ? request.abort() : json({rc:0,data:{code:'USDCNH',market:133,klines:['2026-12-08,6.7,6.6752,6.8,6.6,0',`2026-12-09,6.68,${invalidOffshore ? 0 : 6.6762},6.7,6.6,0`]}});
       if (url.hostname === 'web.ifzq.gtimg.cn') {
         const code = url.searchParams.get('param').split(',')[0];
         const closes = code === 'whEURUSD' ? ['1.0859','1.0863'] : ['11','12'];
@@ -50,13 +54,28 @@ export async function testMarket(browser, base) {
     assert.match(await page.$eval('#market-home-quote', el => el.innerText), /纳斯达克综合指数/);
     await page.click(link);
     await page.waitForFunction(() => document.querySelector('#market-price')?.textContent === '3,618.89');
-    const expected = {nasdaq:'24,026.10',shanghai:'3,618.89',sp500:'7,257.08',hangseng:'22,350.26',gold:'3,774.33',silver:'45.28',wti:'82.34','usd-cnh':'6.6762','eur-usd':'1.08630'};
+    assert.equal((await page.$$('#market-overview')).length, 1, 'The market page has a personalized overview');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 3);
+    assert.equal((await page.$$('#market-gold-converter')).length, 1, 'The market page has an offshore gold converter');
+    const expected = {nasdaq:'24,026.10',shanghai:'3,618.89',sp500:'7,257.08',hangseng:'22,350.26',gold:'3,774.33',silver:'45.28',wti:'82.34','usd-cnh':'6.6762','eur-usd':'1.08630','us-treasury-2y':'4.83','us-treasury-10y':'5.01','cn-treasury-10y':'1.5461'};
     for (const [id, value] of Object.entries(expected)) {
       await page.click(`#market-watchlist a[href="#${id}"]`);
       await page.waitForFunction(v => document.querySelector('#market-price')?.textContent === v, {}, value);
       assert.equal((await page.$$(`#market-watchlist a[href="#${id}"][aria-current="true"]`)).length, 1);
-      assert.match(await page.$eval('#market-daily', el => el.textContent), id === 'wti' ? /较前结算/ : /较前收盘/);
-      if (!['gold','silver','wti'].includes(id)) await page.waitForSelector('#market-chart svg');
+      const instrument = INSTRUMENTS.find(i => i.id === id);
+      assert.match(await page.$eval('#market-daily', el => el.textContent), instrument.kind === 'yield' ? /较上一有效数据日/ : instrument.daily ? /较上一日线/ : id === 'wti' ? /较前结算/ : /较前收盘/);
+      if (instrument.history) await page.waitForSelector('#market-chart svg');
+      if (instrument.kind === 'yield') {
+        assert.equal(await page.$eval('#market-unit', el => el.textContent), '% / 年');
+        assert.match(await page.$eval('#market-quote-time', el => el.textContent), /数据日期: 2026-12-08/);
+        assert.match(await page.$eval('#market-daily', el => el.textContent), /BP/);
+        assert.match(await page.$eval('#market-quote-status', el => el.textContent), /日频参考/);
+        if (id === 'us-treasury-2y') assert.match(await page.$eval('#market-daily', el => el.textContent), /\+4\.00 BP/);
+      }
+      if (id === 'usd-cnh') {
+        assert.match(await page.$eval('#market-quote-status', el => el.textContent), /日线参考/);
+        assert.match(await page.$eval('#market-quote-time', el => el.textContent), /数据日期: 2026-12-09/);
+      }
       if (id === 'eur-usd') assert.match(await page.$eval('.market-axis', el => el.textContent), /1\.0859/);
       if (id === 'wti') assert.match(await page.$eval('#market-active', el => el.textContent), /期货/);
     }
@@ -68,6 +87,72 @@ export async function testMarket(browser, base) {
     await page.click('#market-language');
     await page.waitForFunction(() => document.querySelector('#market-active').textContent === 'Nasdaq Composite');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.click('#market-filter-all');
+    await page.$eval('#market-overview a[href="#us-treasury-2y"]', link => link.focus());
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#market-active').textContent === 'US 2-year Treasury yield');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'market-active');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'market-refresh');
+    await page.$eval('#market-overview a[href="#us-treasury-2y"]', link => link.focus());
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'market-active');
+    await page.$eval('#market-watchlist a[href="#us-treasury-2y"]', link => link.focus());
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'market-active');
+    await page.click('#market-watchlist a[href="#nasdaq"]');
+    await page.waitForFunction(() => document.querySelector('#market-active').textContent === 'Nasdaq Composite');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, INSTRUMENTS.length);
+    assert.equal(await page.$eval('tr[data-instrument="us-treasury-2y"] .market-overview-change', el => el.textContent), '+4.00 BP');
+    assert.equal(await page.$eval('tr[data-instrument="nasdaq"] .market-overview-price', el => el.textContent), '24,026.10');
+    await page.click('[data-favorite-id="sp500"]');
+    await page.click('#market-filter-favorites');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 4);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(() => document.querySelector('#market-price')?.textContent === '24,026.10');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 4);
+    assert.equal(await page.$eval('[data-favorite-id="sp500"]', el => el.getAttribute('aria-pressed')), 'true');
+    const goldRate = 3774.33 * 6.6762 / 31.1034768;
+    const money = value => new Intl.NumberFormat('en', {minimumFractionDigits:2,maximumFractionDigits:2}).format(value);
+    assert.equal(await page.$eval('#market-gold-per-gram', el => el.textContent), money(goldRate));
+    assert.match(await page.$eval('#market-gold-converter', el => el.textContent), /CNH/);
+    assert.match(await page.$eval('#market-gold-times', el => el.textContent), /Gold time: 2026-12-09 11:41:00/);
+    assert.match(await page.$eval('#market-gold-times', el => el.textContent), /USD\/CNH daily date: 2026-/);
+    await page.$eval('#market-gold-grams', el => { el.value = '10'; el.dispatchEvent(new Event('input', {bubbles:true})); });
+    assert.equal(await page.$eval('#market-gold-total', el => el.textContent), money(goldRate * 10));
+    for (const invalid of ['', '0', '-1']) {
+      await page.$eval('#market-gold-grams', (el, value) => { el.value = value; el.dispatchEvent(new Event('input', {bubbles:true})); }, invalid);
+      assert.equal(await page.$eval('#market-gold-total', el => el.textContent), '—');
+      assert.match(await page.$eval('#market-gold-status', el => el.textContent), /greater than 0/);
+    }
+    await page.$eval('#market-gold-grams', el => { el.value = '1'; el.dispatchEvent(new Event('input', {bubbles:true})); });
+    failOffshore = true;
+    await page.click('#market-refresh');
+    await page.waitForFunction(() => document.querySelector('#market-gold-status').textContent.includes('FX update failed'));
+    assert.equal(await page.$eval('#market-gold-per-gram', el => el.textContent), '—');
+    assert.equal(await page.$eval('#market-gold-total', el => el.textContent), '—');
+    assert.equal(await page.$eval('tr[data-instrument="gold"] .market-overview-price', el => el.textContent), '3,774.33');
+    failOffshore = false;
+    await page.click('#market-refresh');
+    await page.waitForFunction(() => document.querySelector('#market-gold-per-gram').textContent !== '—');
+    assert.equal(await page.$eval('#market-gold-per-gram', el => el.textContent), money(goldRate));
+    invalidOffshore = true;
+    await page.click('#market-refresh');
+    await page.waitForFunction(() => document.querySelector('#market-gold-status').textContent.includes('FX update failed'));
+    assert.equal(await page.$eval('#market-gold-total', el => el.textContent), '—');
+    assert.equal(await page.$eval('tr[data-instrument="usd-cnh"] .market-overview-price', el => el.textContent), '6.6762');
+    invalidOffshore = false;
+    await page.click('#market-refresh');
+    await page.waitForFunction(() => document.querySelector('#market-gold-per-gram').textContent !== '—');
+    while ((await page.$$('#market-overview tbody tr:not([hidden])')).length) await page.click('#market-overview tbody tr:not([hidden]) button');
+    assert.equal(await page.$eval('#market-overview-empty', el => el.hidden), false);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(() => document.querySelector('#market-price')?.textContent === '24,026.10');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 0);
+    await page.evaluate(() => localStorage.setItem('cal:market-favorites', '{invalid'));
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(() => document.querySelector('#market-price')?.textContent === '24,026.10');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 3);
     await page.evaluate(() => {
       window.originalTimeout = window.setTimeout;
       window.originalNow = Date.now;
@@ -87,7 +172,28 @@ export async function testMarket(browser, base) {
     assert.equal(await page.$eval('#market-price', el => el.textContent), '24,026.10');
     await page.setOfflineMode(true);
     await page.waitForFunction(() => document.querySelector('#market-quote-status').textContent.includes('Offline'));
+    assert.match(await page.$eval('#market-gold-status', el => el.textContent), /Offline/);
+    assert.equal(await page.$eval('#market-gold-total', el => el.textContent), '—');
+    assert.equal(await page.$eval('tr[data-instrument="nasdaq"] .market-overview-price', el => el.textContent), '24,026.10');
+    await page.setOfflineMode(false);
+    failQuotes = false;
+    await page.evaluateOnNewDocument(() => {
+      for (const method of ['getItem', 'setItem']) {
+        const original = Storage.prototype[method];
+        Storage.prototype[method] = function(key, ...args) {
+          if (key === 'cal:market-favorites') throw new DOMException('Storage blocked', 'SecurityError');
+          return original.call(this, key, ...args);
+        };
+      }
+    });
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(() => document.querySelector('#market-price')?.textContent === '24,026.10');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 3);
+    await page.click('#market-filter-all');
+    await page.click('[data-favorite-id="sp500"]');
+    await page.click('#market-filter-favorites');
+    assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 4);
     assert.deepEqual(errors, []);
-    console.log('✓ market — 9 quote mappings, compact card, calculators, Nasdaq/SPX charts, tooltip, language, stale and offline states');
+    console.log('✓ market — 12 instruments, treasury BP/dates, favorites/persistence/blocked storage, gold weight/FX failure, charts, language and offline states');
   } finally { await page.close(); }
 }
