@@ -49,6 +49,15 @@ export async function testMarket(browser, base) {
     assert.equal((await page.$$('#statusBar + main.main')).length, 1);
     await page.$eval(link, el => el.scrollIntoView({block:'center'}));
     await page.waitForFunction(() => document.querySelector('.market-home-row dd')?.textContent === '3,618.89');
+    await page.$eval('#countForm', form => { form.start.value = '2026-12-09'; form.end.value = '2026-12-10'; });
+    await page.click('#countForm button');
+    await page.waitForFunction(() => document.querySelector('#countResult strong')?.textContent === '2');
+    await page.$eval('#addForm', form => { form.start.value = '2026-12-09'; form.n.value = '-1'; });
+    await page.click('#addForm button');
+    await page.waitForFunction(() => document.querySelector('#addResult strong')?.textContent === '2026-12-08');
+    await page.$eval('#countForm', form => { form.start.value = '2026-12-10'; form.end.value = '2026-12-09'; });
+    await page.click('#countForm button');
+    await page.waitForSelector('#countResult.error');
     assert.equal((await page.$$('#market-home-quote iframe')).length, 0);
     assert.equal((await page.$$('.market-home-row')).length, 3);
     assert.match(await page.$eval('#market-home-quote', el => el.innerText), /纳斯达克综合指数/);
