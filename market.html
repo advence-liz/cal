@@ -30,7 +30,17 @@
             <button type="button" id="market-filter-all" aria-pressed="false" data-market-en="All markets">全部行情</button>
           </div>
         </div>
-        <p class="hint" data-market-en="Favorites stay in this browser only. Select a name to view details.">自选仅保存在此浏览器；点击品种名称查看详情。</p>
+        <p class="hint" data-market-en="Guest favorites stay in this browser; sign in to sync across devices. Select a name to view details.">未登录时自选保存在本机；登录后可跨设备同步。点击品种名称查看详情。</p>
+        <div class="market-account">
+          <p id="market-account-status" class="hint" role="status" aria-live="polite"></p>
+          <div class="market-account__actions">
+            <button type="button" id="market-account-login" hidden></button>
+            <button type="button" id="market-account-sync"></button>
+            <button type="button" id="market-account-import" hidden></button>
+            <button type="button" id="market-account-logout" hidden></button>
+          </div>
+          <p class="hint" id="market-account-note"></p>
+        </div>
         <table>
           <thead><tr><th scope="col" data-market-en="Instrument">品种</th><th scope="col" data-market-en="Quote">最新报价</th><th scope="col" data-market-en="Daily change">日变化</th><th scope="col" data-market-en="Favorite">自选</th></tr></thead>
           <tbody id="market-overview-rows"></tbody>

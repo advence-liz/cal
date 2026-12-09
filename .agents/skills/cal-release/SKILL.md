@@ -116,7 +116,19 @@ MCP 代码或其假期快照确需上线时，单独核对并发布 MCP 服务�
 
 报告 PR、完整合并 SHA、各目标部署结果、实际访问地址、已验/未验项；未验证成功的目标明确保留为未完成。
 
-## 5. 回滚通过新的提交恢复行为，保持缓存版本前进
+## 5. 账户云同步独立部署，不改变两个静态站或 MCP 的职责
+
+`account/render.yaml` 是需单独选择的免费 Node 服务配置，不属于根 Blueprint 的自动发布；数据库使用独立 Neon 项目，不复用其他应用的账号表或密钥。当前已创建的日历项目为 `quiet-sea-31333872`（`moyu-calendar`），数据库 `calendar`、角色 `calendar_owner`，新加坡 PostgreSQL 16；部署前仍需核对项目与组织的实际 Free 套餐。
+
+1. 获得本次上线授权后，在 Render 创建该独立服务并记录平台返回的实际 HTTPS origin；先检查 workspace 免费时数，免费 web 实例共享额度，不能默认新增实例没有影响。
+2. 注册日历专属 GitHub OAuth App，回调填写实际 origin 加 `/api/auth/callback/github`，只使用登录所需的 `read:user`、`user:email`，不申请仓库权限。
+3. 通过平台凭据管理配置 `CAL_ACCOUNT_ORIGIN`、`CAL_DATABASE_URL`、`CAL_AUTH_SECRET`、`CAL_GITHUB_CLIENT_ID`、`CAL_GITHUB_CLIENT_SECRET`；连接串和密钥不写 dotenv、命令参数、仓库或日志。Neon 使用非 pooled 连接以满足迁移的会话级锁；生产强制 TLS 证书校验。`NODE_ENV=production`，Node 版本以 Blueprint 为准。
+4. 服务构建锁定生产依赖与静态包，启动时持锁迁移账户表。确认登录服务和静态页同源；不依赖 GitHub Pages 或备用站跨域携带第三方 Cookie。
+5. 在真实服务验证 GitHub 授权、返回页面、两台浏览器增删与刷新同步、显式导入、会话过期和退出。通过后把 `account-config.json` 的 `origin` 设为平台返回的实际 origin，再按本文发布两个静态入口；不得把测试会话当作真实 OAuth 已验。
+
+默认配置 `origin: null` 表示只启用本机自选，不渲染可用的登录按钮。静态站配置后仅引导用户进入同源云同步站，可带上品种 ID 供登录后明确确认导入；不会后台跨域读取云端列表。游客自选只存 localStorage，云端自选不落入游客缓存；`/api/`、账户配置及 private/no-store 响应不进入 Service Worker 缓存。数据库或登录故障不影响离线日历和游客模式。
+
+## 6. 回滚通过新的提交恢复行为，保持缓存版本前进
 
 先确认受影响目标和最近一个已验证提交；紧急回滚与数据回滚也需要明确授权。
 

@@ -21,6 +21,12 @@ export function isolatedEnv(dir, source = process.env) {
   };
 }
 
+export async function localDockerHost(run = runCommand, source = process.env, signal) {
+  const host = source.DOCKER_HOST && !source.DOCKER_CONTEXT ? source.DOCKER_HOST : (await run('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], { quiet: true, signal })).trim();
+  if (!host.startsWith('unix:///')) throw Error('Portable tests require a local Docker Unix socket');
+  return host;
+}
+
 function within(root, path) {
   const rel = relative(root, path);
   return rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !isAbsolute(rel);
@@ -148,6 +154,7 @@ async function rehearse() {
   let preview, browserTests;
   try {
     const env = isolatedEnv(dir), cwd = join(dir, 'checkout');
+    env.DOCKER_HOST = await localDockerHost(runCommand, process.env, controller.signal);
     for (const key of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'TMPDIR']) await mkdir(env[key], { recursive: true });
     const paths = await inventory(root, env, controller.signal);
     // Include this entry point while it is still an untracked local change.

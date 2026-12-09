@@ -2,13 +2,20 @@
   "name": "cal",
   "private": true,
   "type": "module",
-  "description": "摸鱼日历 — 静态站点的 CI 测试脚手架（页面本身零构建、零依赖）",
+  "description": "摸鱼日历 — 静态 PWA、可选账户同步服务与测试脚手架",
   "scripts": {
-    "test": "node scripts/run-tests.mjs",
+    "test": "node --test scripts/watchlist.test.mjs account/*.test.mjs && node scripts/run-tests.mjs",
+    "test:account": "node --test scripts/watchlist.test.mjs account/*.test.mjs",
+    "start:account": "node account/server.mjs",
     "check:context": "node --test scripts/project-context.test.mjs",
     "check:portable": "node scripts/check-portable.mjs"
   },
   "devDependencies": {
     "puppeteer": "^25.19.0"
+  },
+  "dependencies": {
+    "better-auth": "1.7.30",
+    "express": "5.3.0",
+    "pg": "8.23.1"
   }
 }

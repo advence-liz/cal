@@ -93,6 +93,16 @@ test('rehearsal environment does not inherit credentials or personal configurati
   assert.equal(isolatedEnv('/isolated', { GIT_INDEX_FILE: '/invalid-index' }).GIT_INDEX_FILE, undefined);
 });
 
+test('portable Docker discovery forwards only a local endpoint, not personal config', async () => {
+  const { localDockerHost } = await portable();
+  const calls = [];
+  assert.equal(await localDockerHost(async (command, args) => { calls.push({ command, args }); return 'unix:///local/docker.sock\n'; }, {}), 'unix:///local/docker.sock');
+  assert.deepEqual(calls, [{ command: 'docker', args: ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'] }]);
+  assert.equal(await localDockerHost(() => { throw Error('unexpected discovery'); }, { DOCKER_HOST: 'unix:///custom/docker.sock' }), 'unix:///custom/docker.sock');
+  await assert.rejects(localDockerHost(async () => 'tcp://remote.example:2376', {}), /local Docker/u);
+  await assert.rejects(localDockerHost(async () => '', { DOCKER_HOST: 'ssh://remote.example' }), /local Docker/u);
+});
+
 test('Git inventory ignores caller index overrides', async t => {
   const { inventory, isolatedEnv, runCommand } = await portable();
   const dir = await fixture(t), repo = join(dir, 'repo');

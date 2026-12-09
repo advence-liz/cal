@@ -6,7 +6,7 @@
 // is visible on the very next load, and only fall back to the cached shell
 // when offline. (A stale-while-revalidate strategy was tried first but meant
 // every update needed two page loads to show up — network-first avoids that.)
-const CACHE_NAME = 'cal-shell-v36';
+const CACHE_NAME = 'cal-shell-v37';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const SHELL_FILES = [
   './guide.js',
   './market.html',
   './market.js',
+  './watchlist.js',
   './market-data.js',
   './market.css',
   './styles.css',
@@ -64,12 +65,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || /\/api(?:\/|$)/.test(url.pathname) || url.pathname.endsWith('/account-config.json')) return;
 
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res.ok) {
+        if (res.ok && !/private|no-store/i.test(res.headers.get('Cache-Control') || '')) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
         }

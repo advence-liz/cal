@@ -23,6 +23,10 @@
 .market-dashboard .hint { font-size: .78rem; line-height: 1.6; overflow-wrap: anywhere; }
 .market-overview__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
 .market-overview__filters { display: flex; gap: .3rem; }
+.market-account { border-block: 1px solid var(--border); padding-bottom: .65rem; margin-bottom: .5rem; }
+.market-account__actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.market-account p { margin-block: .6rem; }
+.market-overview button:disabled { opacity: .6; cursor: not-allowed; }
 .market-overview button { min-height: 36px; padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: .75rem; cursor: pointer; }
 .market-overview button[aria-pressed="true"] { background: var(--market-tint); color: var(--market-accent); border-color: currentColor; }
 .market-overview table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .85rem; }

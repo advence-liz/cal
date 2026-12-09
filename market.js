@@ -1,5 +1,6 @@
 import { LANGUAGE_KEY, setLanguage, getLanguage, t } from './i18n.js';
 import { INSTRUMENTS, fetchQuotes, fetchHistory, convertGold } from './market-data.js';
+import { createWatchlist } from './watchlist.js';
 
 const root = document.documentElement;
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
@@ -144,13 +145,16 @@ function renderHistory(container, points, instrument) {
 }
 
 function setupOverview() {
-  const key = 'cal:market-favorites';
-  let favorites = new Set(['shanghai', 'nasdaq', 'gold']);
-  try {
-    const stored = JSON.parse(localStorage.getItem(key));
-    if (Array.isArray(stored)) favorites = new Set(stored.filter(id => INSTRUMENTS.some(i => i.id === id)));
-  } catch { /* preferences are optional */ }
   let showAll = false, latestState;
+  const model = createWatchlist({ origin: location.origin, onChange: () => { if (latestState) render(latestState); } });
+  const incoming = new URLSearchParams(location.search).get('import');
+  let imported = incoming !== null && incoming.length <= 512 ? [...new Set(incoming.split(',').filter(id => INSTRUMENTS.some(instrument => instrument.id === id)))] : null;
+  const login = document.querySelector('#market-account-login');
+  const sync = document.querySelector('#market-account-sync');
+  const importButton = document.querySelector('#market-account-import');
+  const logout = document.querySelector('#market-account-logout');
+  const accountStatus = document.querySelector('#market-account-status');
+  const accountNote = document.querySelector('#market-account-note');
   const body = document.querySelector('#market-overview-rows');
   const favoriteFilter = document.querySelector('#market-filter-favorites');
   const allFilter = document.querySelector('#market-filter-all');
@@ -166,10 +170,8 @@ function setupOverview() {
     const dailyCell = make('td'), change = make('span', 'market-overview-change'), status = make('small');
     dailyCell.append(change, status);
     const favoriteCell = make('td'), button = make('button'); button.type = 'button'; button.dataset.favoriteId = instrument.id;
-    button.addEventListener('click', () => {
-      if (favorites.has(instrument.id)) favorites.delete(instrument.id); else favorites.add(instrument.id);
-      try { localStorage.setItem(key, JSON.stringify([...favorites])); } catch { /* preferences are optional */ }
-      render(latestState);
+    button.addEventListener('click', async () => {
+      await model.toggle(instrument.id);
       if (row.hidden) favoriteFilter.focus();
     });
     favoriteCell.append(button); row.append(heading, quoteCell, dailyCell, favoriteCell); body.append(row);
@@ -177,6 +179,19 @@ function setupOverview() {
   });
   function render(state) {
     latestState = state;
+    const favorites = new Set(model.ids);
+    const remote = model.accountOrigin && model.accountOrigin !== location.origin;
+    login.hidden = Boolean(model.user) || !model.accountOrigin;
+    importButton.hidden = logout.hidden = !model.user;
+    for (const button of [login, sync, importButton, logout]) button.disabled = model.busy || !navigator.onLine;
+    importButton.disabled ||= !model.ready;
+    login.textContent = remote ? t('前往 GitHub 登录与云同步', 'Open GitHub sign-in and cloud sync') : t('使用 GitHub 登录', 'Sign in with GitHub');
+    sync.textContent = model.user ? t('同步自选', 'Sync favorites') : t('检查连接', 'Check connection');
+    importButton.textContent = imported ? t('导入原站点自选', 'Import favorites from the original site') : t('导入本机自选', 'Import this browser’s favorites');
+    logout.textContent = t('退出登录', 'Sign out');
+    accountNote.textContent = model.user ? t('自选仅同步品种；账号与会话单独保存。退出后恢复本机自选，不自动覆盖或合并。', 'Only favorite IDs are synced; account and session records are stored separately. Signing out restores guest favorites; imports are explicit.') : remote ? t('登录将在独立的云同步站点完成；当前本机自选可随跳转带入，登录后再确认导入。', 'Sign-in opens the separate cloud-sync site. You can confirm importing these guest favorites after signing in.') : t('无需登录也能使用；账户服务未配置或不可用时，本机自选不受影响。', 'Guest mode works without sign-in, even when the account service is unconfigured or unavailable.');
+    accountStatus.textContent = !navigator.onLine ? model.user ? t('离线 · 云端自选只读，联网后重新同步', 'Offline · Cloud favorites are read-only until reconnected') : t('离线 · 使用本机自选', 'Offline · Using guest favorites') : model.busy ? t('正在连接或同步…', 'Connecting or syncing…') : model.status === 'error' ? model.user ? t('同步失败 · 未确认保存，请重试', 'Sync failed · Save unconfirmed; retry') : t('账户连接失败 · 本机自选仍可使用', 'Account unavailable · Guest favorites still work') : model.status === 'expired' ? t('登录已过期 · 已恢复本机自选，请重新登录', 'Session expired · Guest favorites restored; sign in again') : model.user ? `${model.user.name} · ${t('自选已同步', 'Favorites synced')}` : model.accountOrigin ? t('未登录 · 使用本机自选', 'Signed out · Using guest favorites') : t('本机自选 · 云同步尚未配置', 'Guest favorites · Cloud sync is not configured');
+    if (new URLSearchParams(location.search).get('login') === 'error' && !model.user) accountStatus.textContent = t('GitHub 登录未完成，请重试；本机自选不受影响。', 'GitHub sign-in did not complete. Retry; guest favorites are unchanged.');
     for (const { instrument, row, link, timestamp, value, unit, change, status, button } of rows) {
       const q = state.quotes.get(instrument.id), selected = favorites.has(instrument.id);
       row.hidden = !showAll && !selected;
@@ -186,16 +201,44 @@ function setupOverview() {
       unit.textContent = t(...instrument.unit);
       change.textContent = dailyChange(instrument, q);
       status.textContent = quoteStatus(state, instrument.id);
+      button.disabled = Boolean(model.user && (!model.ready || model.busy || !navigator.onLine));
       button.textContent = selected ? t('已选', 'Saved') : t('添加', 'Add');
       button.setAttribute('aria-pressed', String(selected));
       button.setAttribute('aria-label', `${selected ? t('取消自选', 'Remove favorite') : t('加入自选', 'Add favorite')} · ${t(...instrument.name)}`);
     }
     favoriteFilter.setAttribute('aria-pressed', String(!showAll));
     allFilter.setAttribute('aria-pressed', String(showAll));
-    document.querySelector('#market-overview-empty').hidden = showAll || favorites.size > 0;
+    document.querySelector('#market-overview-empty').hidden = showAll || favorites.size > 0 || Boolean(model.user && !model.ready);
   }
   favoriteFilter.addEventListener('click', () => { showAll = false; render(latestState); });
   allFilter.addEventListener('click', () => { showAll = true; render(latestState); });
+  login.addEventListener('click', async () => {
+    if (model.accountOrigin !== location.origin) {
+      const target = new URL('market.html', `${model.accountOrigin}/`);
+      target.searchParams.set('import', model.localIds.join(','));
+      location.assign(target.href);
+    } else {
+      const target = await model.login(imported ?? model.localIds);
+      if (target) location.assign(target);
+    }
+  });
+  sync.addEventListener('click', () => { void model.connect(); });
+  importButton.addEventListener('click', async () => {
+    if (await model.importLocal(imported ?? model.localIds)) {
+      imported = null;
+      const url = new URL(location.href);
+      url.searchParams.delete('import');
+      history.replaceState(null, '', url);
+      render(latestState);
+    }
+  });
+  logout.addEventListener('click', () => { void model.logout(); });
+  window.addEventListener('offline', () => { if (latestState) render(latestState); });
+  window.addEventListener('online', () => { void model.connect(); });
+  window.addEventListener('pagehide', () => model.stop());
+  window.addEventListener('pageshow', event => { if (event.persisted) void model.connect(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void model.connect(); });
+  void model.connect();
   return render;
 }
 

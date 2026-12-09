@@ -1,0 +1,145 @@
+import express from 'express';
+import { betterAuth } from 'better-auth';
+import { getMigrations } from 'better-auth/db/migration';
+import { fromNodeHeaders } from 'better-auth/node';
+import { fileURLToPath } from 'node:url';
+import { INSTRUMENTS } from '../market-data.js';
+import { githubRequests } from './github.mjs';
+
+const instruments = new Set(INSTRUMENTS.map(instrument => instrument.id));
+const validIds = ids => Array.isArray(ids) && ids.length <= instruments.size && ids.every(id => instruments.has(id));
+const fields = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
+
+export async function createAccountApp({ pool, origin, secret, github, production = true, staticDir = fileURLToPath(new URL('../dist/', import.meta.url)) }) {
+  const url = new URL(origin);
+  if (url.origin !== origin || !(url.protocol === 'https:' || (!production && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))) || secret.length < 32 || !github?.clientId || !github?.clientSecret) throw Error('Invalid account service configuration');
+  const auth = betterAuth({
+    baseURL: origin, basePath: '/api/auth', secret, database: pool, trustedOrigins: [origin],
+    appName: 'Moyu Calendar', telemetry: { enabled: false }, logger: { disabled: true },
+    session: { expiresIn: 7 * 86400, updateAge: 86400, cookieCache: { enabled: false } },
+    rateLimit: { enabled: true, window: 60, max: 60, storage: 'database', customRules: { '/sign-in/social': { window: 60, max: 12 } } },
+    advanced: { cookiePrefix: 'cal-account', useSecureCookies: production },
+    socialProviders: { github },
+    plugins: [githubRequests()],
+    account: { encryptOAuthTokens: true, accountLinking: { enabled: false } },
+    onAPIError: { errorURL: `${origin}/market.html?login=error` },
+  });
+  const lock = await pool.connect();
+  try {
+    await lock.query('SELECT pg_advisory_lock(16501323, 1)');
+    const { runMigrations } = await getMigrations(auth.options);
+    await runMigrations();
+    await pool.query('CREATE TABLE IF NOT EXISTS cal_favorites (user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE, instrument_id TEXT NOT NULL, PRIMARY KEY (user_id, instrument_id))');
+  } finally {
+    await lock.query('SELECT pg_advisory_unlock(16501323, 1)').finally(() => lock.release());
+  }
+  const store = {
+    async read(userId) {
+      const result = await pool.query('SELECT instrument_id FROM cal_favorites WHERE user_id = $1 ORDER BY instrument_id', [userId]);
+      return result.rows.map(row => row.instrument_id).filter(id => instruments.has(id));
+    },
+    async set(userId, id, selected) {
+      if (selected) await pool.query('INSERT INTO cal_favorites (user_id, instrument_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, id]);
+      else await pool.query('DELETE FROM cal_favorites WHERE user_id = $1 AND instrument_id = $2', [userId, id]);
+      return store.read(userId);
+    },
+    async import(userId, ids) {
+      await pool.query('INSERT INTO cal_favorites (user_id, instrument_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING', [userId, ids]);
+      return store.read(userId);
+    },
+  };
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'no-referrer');
+    res.set('X-Frame-Options', 'DENY');
+    if (production) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+  app.get('/health', (_req, res) => res.json({ ok: true }));
+  app.get('/account-config.json', (_req, res) => res.set('Cache-Control', 'no-store').json({ origin }));
+  let inFlight = 0;
+  const limited = handler => async (req, res, next) => {
+    if (inFlight >= 8) return res.status(429).json({ error: 'busy' });
+    inFlight++;
+    try { await handler(req, res); }
+    catch (error) { next(error); }
+    finally { inFlight--; }
+  };
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (req.method !== 'GET' && req.headers.origin !== origin) return res.status(403).json({ error: 'origin' });
+    next();
+  });
+  const authPosts = new Set(['/sign-in/social', '/sign-out']);
+  app.use('/api/auth', (req, res, next) => {
+    if (!(req.method === 'GET' && req.path === '/callback/github') && !(req.method === 'POST' && authPosts.has(req.path))) return res.status(404).json({ error: 'not_found' });
+    if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'content_type' });
+    next();
+  }, express.raw({ type: 'application/json', limit: '4kb' }), limited(async (req, res) => {
+    const headers = fromNodeHeaders(req.headers);
+    let body;
+    if (req.method === 'POST') {
+      try { body = JSON.parse(req.body.toString()); }
+      catch { return res.status(400).json({ error: 'invalid_body' }); }
+      if (req.path === '/sign-in/social') {
+        if (!fields(body, ['provider', 'callbackURL']) || body.provider !== 'github' || typeof body.callbackURL !== 'string') return res.status(400).json({ error: 'invalid_input' });
+        let callback;
+        try { callback = new URL(body.callbackURL); }
+        catch { return res.status(400).json({ error: 'invalid_input' }); }
+        if (callback.origin !== origin || callback.username || callback.password) return res.status(403).json({ error: 'origin' });
+        const ids = callback.searchParams.get('import');
+        if (callback.pathname !== '/market.html' || callback.hash || [...callback.searchParams.keys()].some(key => key !== 'import') || callback.searchParams.getAll('import').length > 1 || (ids !== null && !validIds(ids ? ids.split(',') : []))) return res.status(400).json({ error: 'invalid_input' });
+        const errorCallback = new URL(callback);
+        errorCallback.searchParams.set('login', 'error');
+        body = { provider: 'github', callbackURL: callback.href, errorCallbackURL: errorCallback.href };
+      } else {
+        if (!fields(body, [])) return res.status(400).json({ error: 'invalid_input' });
+        const session = await sessionFor(req);
+        if (!session) return res.status(401).json({ error: 'unauthorized' });
+        if (req.headers['x-cal-account'] !== session.user.id) return res.status(409).json({ error: 'account_changed' });
+        const context = await auth.$context;
+        await context.internalAdapter.deleteSession(session.session.token);
+      }
+    }
+    const response = await auth.handler(new Request(`${origin}${req.originalUrl}`, { method: req.method, headers, ...(req.method === 'POST' ? { body: JSON.stringify(body) } : {}) }));
+    for (const [key, value] of response.headers) if (key !== 'set-cookie' && key !== 'cache-control') res.set(key, value);
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) res.set('Set-Cookie', cookies);
+    res.status(response.status).send(Buffer.from(await response.arrayBuffer()));
+  }));
+  const sessionFor = req => auth.api.getSession({ headers: fromNodeHeaders(req.headers), query: { disableRefresh: true } });
+  const signedIn = handler => limited(async (req, res) => {
+    const session = await sessionFor(req);
+    if (!session) return res.status(401).json({ error: 'unauthorized' });
+    if (req.headers['x-cal-account'] !== session.user.id) return res.status(409).json({ error: 'account_changed' });
+    await handler(req, res, session.user.id);
+  });
+  app.get('/api/account', limited(async (req, res) => {
+    const session = await sessionFor(req);
+    res.json({ user: session ? { id: session.user.id, name: session.user.name } : null });
+  }));
+  app.get('/api/watchlist', signedIn(async (_req, res, userId) => res.json({ ids: await store.read(userId) })));
+  app.use('/api/watchlist', (req, res, next) => {
+    if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'content_type' });
+    next();
+  }, express.json({ limit: '4kb', strict: false }));
+  app.post('/api/watchlist/item', signedIn(async (req, res, userId) => {
+    if (!fields(req.body, ['id', 'selected']) || !instruments.has(req.body.id) || typeof req.body.selected !== 'boolean') return res.status(400).json({ error: 'invalid_input' });
+    res.json({ ids: await store.set(userId, req.body.id, req.body.selected) });
+  }));
+  app.post('/api/watchlist/import', signedIn(async (req, res, userId) => {
+    if (!fields(req.body, ['ids']) || !validIds(req.body.ids)) return res.status(400).json({ error: 'invalid_input' });
+    res.json({ ids: await store.import(userId, req.body.ids) });
+  }));
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
+  app.use(express.static(staticDir, { dotfiles: 'deny', index: 'index.html', setHeaders: res => res.set('Cache-Control', 'no-cache') }));
+  app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
+  app.use((error, _req, res, _next) => {
+    if (res.headersSent) return res.end();
+    const status = error.type === 'entity.too.large' ? 413 : error.type === 'entity.parse.failed' ? 400 : 503;
+    res.status(status).json({ error: status === 503 ? 'unavailable' : 'invalid_body' });
+  });
+  return { app, auth, store };
+}

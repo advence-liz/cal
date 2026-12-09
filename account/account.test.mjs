@@ -1,0 +1,368 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createHmac } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildStatic } from '../scripts/build-static.mjs';
+import { Pool } from 'pg';
+import { createAccountApp } from './app.mjs';
+import { startTestDatabase } from './test-database.mjs';
+
+let pool, runtime, server, base, user, other, cookie, staticDir, database;
+const secret = 'local-test-session-signing-value-only';
+const request = (path, options = {}) => fetch(new URL(path, base), { ...options, headers: { 'x-cal-account': user?.id ?? '', ...options.headers } });
+const write = (path, body, session = cookie, origin = base) => request(path, {
+  method: 'POST', headers: { origin, cookie: session, 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+
+before(async () => {
+  database = await startTestDatabase();
+  const { port } = database;
+  pool = new Pool({ connectionString: `postgres://postgres@127.0.0.1:${port}/cal_account_test`, max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000 });
+  server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  base = `http://127.0.0.1:${server.address().port}`;
+  staticDir = await mkdtemp(join(tmpdir(), 'cal-account-static-'));
+  await buildStatic(staticDir);
+  runtime = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false, staticDir });
+  server.on('request', runtime.app);
+  const context = await runtime.auth.$context;
+  user = await context.internalAdapter.createUser({ name: 'First test user', email: 'first@example.test', emailVerified: true });
+  other = await context.internalAdapter.createUser({ name: 'Second test user', email: 'second@example.test', emailVerified: true });
+  const session = await context.internalAdapter.createSession(user.id);
+  const signature = createHmac('sha256', secret).update(session.token).digest('base64');
+  cookie = `cal-account.session_token=${encodeURIComponent(`${session.token}.${signature}`)}`;
+}, { timeout: 180000 });
+
+after(async () => {
+  try {
+    if (server) await new Promise(resolve => server.close(resolve));
+    await pool?.end();
+    if (staticDir) await rm(staticDir, { recursive: true, force: true });
+  } finally { await database?.stop(); }
+});
+
+test('public configuration is safe and all account responses are private/no-store', async () => {
+  const response = await request('/api/account');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(), { user: null });
+  const config = await request('/account-config.json');
+  assert.deepEqual(await config.json(), { origin: base });
+  const signedIn = await request('/api/account', { headers: { cookie } });
+  assert.deepEqual(await signedIn.json(), { user: { id: user.id, name: user.name } });
+});
+
+test('real signed sessions are required; forged, expired and foreign identifiers cannot authorize', async () => {
+  for (const value of ['', 'cal-account.session_token=forged']) {
+    const response = await request('/api/watchlist', { headers: { cookie: value } });
+    assert.equal(response.status, 401);
+  }
+  assert.equal((await write('/api/watchlist/item', { id: 'gold', selected: true }, '')).status, 401);
+  const context = await runtime.auth.$context;
+  const expired = await context.internalAdapter.createSession(other.id);
+  await pool.query('UPDATE "session" SET "expiresAt" = NOW() - INTERVAL \'1 day\' WHERE token = $1', [expired.token]);
+  const signature = createHmac('sha256', secret).update(expired.token).digest('base64');
+  assert.equal((await request('/api/watchlist', { headers: { cookie: `cal-account.session_token=${encodeURIComponent(`${expired.token}.${signature}`)}` } })).status, 401);
+});
+
+test('watchlist mutations reject cross-origin requests, invalid inputs and unauthorised user fields', async () => {
+  assert.equal((await write('/api/watchlist/item', { id: 'gold', selected: true }, cookie, 'https://untrusted.example')).status, 403);
+  assert.equal((await write('/api/watchlist/item', { id: 'gold', selected: true }, cookie, '')).status, 403);
+  for (const body of [null, {}, { id: 'unknown', selected: true }, { id: 'gold', selected: 'true' }, { id: 'gold', selected: true, userId: other.id }]) {
+    assert.equal((await write('/api/watchlist/item', body)).status, 400);
+  }
+  assert.equal((await write('/api/watchlist/import', { ids: ['gold', 'not-a-market'] })).status, 400);
+  assert.equal((await write('/api/watchlist/import', { ids: Array(100).fill('gold') })).status, 400);
+  assert.equal((await request('/api/watchlist/item', { method: 'POST', headers: { cookie, origin: base, 'content-type': 'text/plain' }, body: '{}' })).status, 415);
+  assert.equal((await write('/api/watchlist/import', { ids: ['gold'], padding: 'x'.repeat(20000) })).status, 413);
+});
+
+test('switching accounts in another tab cannot apply a stale page’s changes to the new account', async () => {
+  const response = await request('/api/watchlist/item', { method: 'POST', headers: { origin: base, cookie, 'content-type': 'application/json', 'x-cal-account': other.id }, body: JSON.stringify({ id: 'gold', selected: true }) });
+  assert.equal(response.status, 409);
+  const logout = await request('/api/auth/sign-out', { method: 'POST', headers: { origin: base, cookie, 'content-type': 'application/json', 'x-cal-account': other.id }, body: '{}' });
+  assert.equal(logout.status, 409);
+});
+
+test('add/remove/import are idempotent, isolated by session, and do not overwrite concurrent choices', async () => {
+  assert.deepEqual(await (await request('/api/watchlist', { headers: { cookie } })).json(), { ids: [] });
+  const added = await write('/api/watchlist/item', { id: 'gold', selected: true });
+  assert.deepEqual(await added.json(), { ids: ['gold'] });
+  await write('/api/watchlist/item', { id: 'gold', selected: true });
+  await Promise.all(['nasdaq', 'shanghai', 'sp500'].map(id => write('/api/watchlist/item', { id, selected: true })));
+  let ids = (await (await request('/api/watchlist', { headers: { cookie } })).json()).ids;
+  assert.deepEqual(ids, ['gold', 'nasdaq', 'shanghai', 'sp500']);
+  await write('/api/watchlist/item', { id: 'gold', selected: false });
+  await write('/api/watchlist/item', { id: 'gold', selected: false });
+  const imported = await write('/api/watchlist/import', { ids: ['nasdaq', 'silver', 'silver'] });
+  assert.deepEqual(await imported.json(), { ids: ['nasdaq', 'shanghai', 'silver', 'sp500'] });
+  assert.equal((await pool.query('SELECT count(*) FROM cal_favorites WHERE user_id = $1', [other.id])).rows[0].count, '0');
+  const second = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false });
+  assert.deepEqual(await second.store.read(user.id), ['nasdaq', 'shanghai', 'silver', 'sp500']);
+});
+
+test('sign-out never clears the cookie or reports success before database revocation succeeds', async () => {
+  const context = await runtime.auth.$context;
+  const session = await context.internalAdapter.createSession(user.id);
+  const signature = createHmac('sha256', secret).update(session.token).digest('base64');
+  const sessionCookie = `cal-account.session_token=${encodeURIComponent(`${session.token}.${signature}`)}`;
+  await pool.query("CREATE FUNCTION cal_test_block_logout() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'local-test-revocation-failure'; END; $$ LANGUAGE plpgsql");
+  await pool.query('CREATE TRIGGER cal_test_block_logout BEFORE DELETE ON "session" FOR EACH STATEMENT EXECUTE FUNCTION cal_test_block_logout()');
+  try {
+    const response = await write('/api/auth/sign-out', {}, sessionCookie);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal((await request('/api/watchlist', { headers: { cookie: sessionCookie } })).status, 200);
+  } finally {
+    await pool.query('DROP TRIGGER cal_test_block_logout ON "session"');
+    await pool.query('DROP FUNCTION cal_test_block_logout()');
+  }
+  assert.equal((await write('/api/auth/sign-out', {}, sessionCookie)).status, 200);
+  assert.equal((await request('/api/watchlist', { headers: { cookie: sessionCookie } })).status, 401);
+});
+
+test('API concurrency stays bounded even after callers cancel while database work is pending', { timeout: 10000 }, async () => {
+  const blocker = await pool.connect();
+  const controllers = Array.from({ length: 8 }, () => new AbortController());
+  const settle = async predicate => {
+    const deadline = Date.now() + 3000;
+    while (!predicate()) {
+      if (Date.now() > deadline) throw Error('Expected database pressure was not reached');
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  };
+  let pending = [];
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('LOCK TABLE "session" IN ACCESS EXCLUSIVE MODE');
+    pending = controllers.map(controller => request('/api/account', { headers: { cookie }, signal: controller.signal }).catch(() => null));
+    await settle(() => pool.waitingCount >= 5);
+    assert.equal((await request('/api/account', { headers: { cookie } })).status, 429);
+    for (const controller of controllers) controller.abort();
+    await Promise.all(pending);
+    assert.equal((await request('/api/account', { headers: { cookie } })).status, 429);
+  } finally {
+    for (const controller of controllers) controller.abort();
+    await blocker.query('ROLLBACK');
+    blocker.release();
+    await Promise.all(pending);
+  }
+  await settle(() => pool.waitingCount === 0 && pool.idleCount === pool.totalCount);
+  assert.equal((await request('/api/account', { headers: { cookie } })).status, 200);
+});
+
+test('OAuth uses only GitHub with a same-origin callback and never exposes session tokens to JavaScript', async () => {
+  const response = await write('/api/auth/sign-in/social', { provider: 'github', callbackURL: `${base}/market.html` }, '');
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(new URL(payload.url).origin, 'https://github.com');
+  assert.ok(new URL(payload.url).searchParams.get('state'));
+  assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
+  assert.deepEqual(new URL(payload.url).searchParams.get('scope').split(/[ ,]+/).sort(), ['read:user', 'user:email']);
+  assert.equal((await write('/api/auth/sign-in/email', { email: 'first@example.test', password: 'not-enabled' }, '')).status, 404);
+  assert.equal((await request('/api/auth/get-session', { headers: { cookie } })).status, 404);
+});
+
+test('sign-in rejects caller-controlled scopes, providers, and extra callback fields', async () => {
+  assert.equal((await write('/api/auth/sign-in/social', { provider: 'github', callbackURL: `${base}/market.html`, scopes: ['repo'] }, '')).status, 400);
+  assert.equal((await write('/api/auth/sign-in/social', { provider: 'google', callbackURL: `${base}/market.html` }, '')).status, 400);
+  assert.equal((await write('/api/auth/sign-in/social', { provider: 'github', callbackURL: `${base}/market.html`, errorCallbackURL: `${base}/other.html` }, '')).status, 400);
+  for (const callbackURL of [`${base}/other.html`, `${base}/market.html?import=unknown`, `${base}/market.html?other=value`]) {
+    assert.equal((await write('/api/auth/sign-in/social', { provider: 'github', callbackURL }, '')).status, 400);
+  }
+  assert.equal((await write('/api/auth/sign-in/social', { provider: 'github', callbackURL: 'https://untrusted.example/' }, '')).status, 403);
+});
+
+test('cancelled GitHub sign-in preserves incoming favorites for explicit import after retry', async () => {
+  const handoff = await write('/api/auth/sign-in/social', { provider: 'github', callbackURL: `${base}/market.html?import=gold,silver` }, '');
+  const authorization = new URL((await handoff.json()).url);
+  const stateCookies = handoff.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+  const cancelled = await request(`/api/auth/callback/github?error=access_denied&state=${encodeURIComponent(authorization.searchParams.get('state'))}`, { redirect: 'manual', headers: { cookie: stateCookies } });
+  assert.equal(cancelled.status, 302);
+  const retry = new URL(cancelled.headers.get('location'));
+  assert.equal(retry.origin, base);
+  assert.equal(retry.searchParams.get('import'), 'gold,silver');
+  assert.equal(retry.searchParams.get('login'), 'error');
+  const retried = await write('/api/auth/sign-in/social', { provider: 'github', callbackURL: `${base}/market.html?import=${retry.searchParams.get('import')}` }, '');
+  assert.equal(retried.status, 200);
+});
+
+test('guest browser favorites remain editable while account discovery is pending', { timeout: 15000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer');
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    let discovery;
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/account-config.json') discovery = request;
+      else if (url.origin === base) void request.continue();
+      else void request.abort();
+    });
+    await page.goto(`${base}/market.html`);
+    await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('正在连接'));
+    await page.click('#market-filter-all');
+    assert.equal(await page.$eval('[data-favorite-id="silver"]', el => el.disabled), false);
+    await page.click('[data-favorite-id="silver"]');
+    assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('cal:market-favorites')).includes('silver')));
+    await discovery.continue();
+    await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('未登录'));
+    assert.equal(await page.$eval('[data-favorite-id="silver"]', el => el.getAttribute('aria-pressed')), 'true');
+  } finally { await browser.close(); }
+});
+
+test('browser sign-out stays available after an authenticated watchlist load fails', { timeout: 15000 }, async () => {
+  const context = await runtime.auth.$context;
+  const session = await context.internalAdapter.createSession(user.id);
+  const signature = createHmac('sha256', secret).update(session.token).digest('base64');
+  const { default: puppeteer } = await import('puppeteer');
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+  try {
+    await browser.setCookie({ name: 'cal-account.session_token', value: encodeURIComponent(`${session.token}.${signature}`), domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' });
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/watchlist') void request.respond({ status: 503, contentType: 'application/json', body: '{}' });
+      else if (url.origin === base) void request.continue();
+      else void request.abort();
+    });
+    await page.goto(`${base}/market.html`);
+    await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('同步失败'));
+    assert.equal(await page.$eval('#market-account-logout', el => el.hidden || el.disabled), false);
+    assert.equal(await page.$eval('#market-account-import', el => el.disabled), true);
+    assert.equal(await page.$eval('#market-overview-empty', el => el.hidden), true);
+    await page.click('#market-account-logout');
+    await page.waitForFunction(() => !document.querySelector('#market-account-login').hidden);
+    assert.equal((await pool.query('SELECT count(*) FROM "session" WHERE token = $1', [session.token])).rows[0].count, '0');
+  } finally { await browser.close(); }
+});
+
+test('browser sync persists across two devices, isolates guest storage and pauses offline', { timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer');
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+  try {
+    const pages = [];
+    let secondToken;
+    for (let index = 0; index < 2; index++) {
+      const context = await browser.createBrowserContext();
+      let browserCookie = cookie;
+      if (index === 1) {
+        const authContext = await runtime.auth.$context;
+        const session = await authContext.internalAdapter.createSession(user.id);
+        secondToken = session.token;
+        const signature = createHmac('sha256', secret).update(session.token).digest('base64');
+        browserCookie = `cal-account.session_token=${encodeURIComponent(`${session.token}.${signature}`)}`;
+      }
+      const pair = browserCookie.split('=');
+      await context.setCookie({ name: pair[0], value: pair[1], domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' });
+      const page = await context.newPage();
+      await page.evaluateOnNewDocument(() => localStorage.setItem('cal:market-favorites', '["wti"]'));
+      await page.setRequestInterception(true);
+      let failImport = index === 0;
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (failImport && url.pathname === '/api/watchlist/import') { failImport = false; void request.abort(); }
+        else if (url.origin === base) void request.continue();
+        else void request.abort();
+      });
+      await page.goto(`${base}/market.html?import=wti`);
+      await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('已同步'), { timeout: 10000 });
+      pages.push(page);
+    }
+    await pages[0].click('#market-filter-all');
+    await pages[0].click('[data-favorite-id="gold"]');
+    await pages[0].waitForFunction(() => document.querySelector('[data-favorite-id="gold"]')?.getAttribute('aria-pressed') === 'true');
+    await pages[1].click('#market-account-sync');
+    await pages[1].waitForFunction(() => document.querySelector('[data-favorite-id="gold"]')?.getAttribute('aria-pressed') === 'true');
+    assert.deepEqual(await pages[0].evaluate(() => JSON.parse(localStorage.getItem('cal:market-favorites'))), ['wti']);
+    await pages[0].click('#market-account-import');
+    await pages[0].waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('同步失败'));
+    assert.equal(new URL(pages[0].url()).searchParams.get('import'), 'wti');
+    await pages[0].click('#market-account-import');
+    await pages[0].waitForFunction(() => document.querySelector('[data-favorite-id="wti"]')?.getAttribute('aria-pressed') === 'true');
+    await pages[0].waitForFunction(() => !new URL(location.href).searchParams.has('import'));
+    assert.match(await pages[0].$eval('#market-account-import', el => el.textContent), /导入本机自选/);
+    await pages[0].setOfflineMode(true);
+    await pages[0].waitForFunction(() => document.querySelector('[data-favorite-id="gold"]').disabled);
+    await pages[0].setOfflineMode(false);
+    await pages[0].waitForFunction(() => !document.querySelector('[data-favorite-id="gold"]').disabled);
+    for (const width of [1600, 1280, 390]) {
+      await pages[0].setViewport({ width, height: 900 });
+      for (const theme of ['light', 'dark']) {
+        await pages[0].evaluate(value => { document.documentElement.dataset.theme = value; scrollTo(0, 0); }, theme);
+        assert.ok(await pages[0].evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (process.env.CAL_ACCOUNT_SCREENSHOTS) await pages[0].screenshot({ path: join(process.env.CAL_ACCOUNT_SCREENSHOTS, `account-${width}-${theme}.png`), fullPage: true });
+      }
+    }
+    if (process.env.CAL_ACCOUNT_SCREENSHOTS) console.log('Account UI screenshots:', process.env.CAL_ACCOUNT_SCREENSHOTS);
+    await pages[0].click('#market-account-logout');
+    await pages[0].waitForFunction(() => !document.querySelector('#market-account-login').hidden);
+    assert.equal(await pages[0].$eval('[data-favorite-id="wti"]', el => el.getAttribute('aria-pressed')), 'true');
+    assert.equal(await pages[0].$eval('[data-favorite-id="gold"]', el => el.getAttribute('aria-pressed')), 'false');
+    await pages[1].click('#market-account-sync');
+    await pages[1].waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('已同步'));
+    assert.equal(await pages[1].$eval('#market-account-login', el => el.hidden), true);
+    await pool.query('UPDATE "session" SET "expiresAt" = NOW() - INTERVAL \'1 day\' WHERE token = $1', [secondToken]);
+    await pages[1].click('#market-account-sync');
+    await pages[1].waitForFunction(() => !document.querySelector('#market-account-login').hidden);
+  } finally { await browser.close(); }
+});
+
+test('GitHub transport preserves provider identity and uses bounded, redirect-refusing requests', async () => {
+  const { githubRequests } = await import('./github.mjs');
+  const provider = { id: 'github', options: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, accountSubject: ({ profile }) => profile.id };
+  const calls = [];
+  const responses = [{ access_token: 'local-test-access', scope: 'read:user user:email', token_type: 'bearer' }, { id: 123, login: 'test-user', name: null, email: null, avatar_url: 'https://avatars.example.test/123' }, [{ email: 'user@example.test', primary: true, verified: true }]];
+  githubRequests({ fetchImpl: async (url, options) => { calls.push({ url, options }); return Response.json(responses.shift()); } }).init({ socialProviders: [provider] });
+  const tokens = await provider.validateAuthorizationCode({ code: 'local-test-code', codeVerifier: 'local-test-verifier', redirectURI: `${base}/api/auth/callback/github` });
+  assert.equal(tokens.accessToken, 'local-test-access');
+  assert.equal(calls[0].options.body.get('client_id'), 'local-test-client');
+  assert.equal(calls[0].options.body.get('code_verifier'), 'local-test-verifier');
+  const info = await provider.getUserInfo(tokens);
+  assert.equal(provider.accountSubject({ profile: info.data }), 123);
+  assert.deepEqual(info.user, { name: 'test-user', email: 'user@example.test', image: 'https://avatars.example.test/123', emailVerified: true });
+  assert.ok(calls.every(call => call.options.redirect === 'error' && call.options.signal instanceof AbortSignal));
+  assert.equal(calls[1].options.signal, calls[2].options.signal);
+});
+
+test('GitHub deadlines cancel response-body reads and failures never authorize', async () => {
+  const { githubRequests } = await import('./github.mjs');
+  for (const method of ['validateAuthorizationCode', 'getUserInfo']) {
+    const provider = { id: 'github', options: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' } };
+    let aborted = false;
+    githubRequests({ timeout: 20, fetchImpl: async (_url, { signal }) => ({ ok: true, json: () => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => { aborted = true; reject(signal.reason); }, { once: true });
+    }) }) }).init({ socialProviders: [provider] });
+    const keepAlive = setTimeout(() => {}, 1000);
+    try {
+      assert.equal(await provider[method]({ code: 'local-test-code', redirectURI: base, accessToken: 'local-test-access' }), null);
+      assert.equal(aborted, true);
+    } finally { clearTimeout(keepAlive); }
+  }
+});
+
+test('private APIs cannot be cached offline, and static serving cannot expose source or credentials', async () => {
+  for (const path of ['/api/watchlist', '/api/account']) {
+    const response = await request(path, { headers: { cookie } });
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  }
+  for (const path of ['/account/app.mjs', '/package.json', '/.env', '/.git/config', '/api/missing']) {
+    assert.equal((await request(path)).status, 404);
+  }
+  assert.equal((await request('/market.html')).status, 200);
+  const context = await runtime.auth.$context;
+  const session = await context.internalAdapter.createSession(user.id);
+  const signature = createHmac('sha256', secret).update(session.token).digest('base64');
+  const freshCookie = `cal-account.session_token=${encodeURIComponent(`${session.token}.${signature}`)}`;
+  const response = await write('/api/auth/sign-out', {}, freshCookie);
+  assert.equal(response.status, 200);
+  assert.equal((await request('/api/watchlist', { headers: { cookie: freshCookie } })).status, 401);
+  assert.equal((await request('/api/watchlist', { headers: { cookie } })).status, 401);
+});

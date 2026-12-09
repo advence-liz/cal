@@ -31,6 +31,7 @@ git worktree add -b feat/my-change ../cal-my-change origin/main
 | 日期与假期计算 | `workday.js`、`holidays.js`、`calendar.js`、地区配置与 `data/` | 地区周末、补班、年份覆盖、来源口径 |
 | 农历与宜忌 | `lunar-adapter.js`、`vendor/lunar.js`、覆盖层 | 使用 maintenance 的对源验收，不手改生成数据 |
 | 行情 | `market-data.js`、`market.js`、`market.css`、`market.html` | 单位/品种、真实源可用性、缺失值和失效状态 |
+| GitHub 登录与自选同步 | `account/`、`watchlist.js`、`account-config.json` | 独立 Neon、同源 HttpOnly 会话、用户隔离、显式导入与退出恢复本机自选 |
 | 只读 MCP | `mcp/` | 网页独立运行；工具边界与输入验证 |
 | 发布产物与离线 | `scripts/build-static.mjs`、`service-worker.js` | 静态文件白名单与缓存版本 |
 
@@ -53,7 +54,7 @@ git diff --check
 ```
 
 `.github/workflows/test.yml` 是发布检查命令的权威；该文件变化时同步本节。
-`npm test` 含浏览器内的日历套件与行情交互回归；行情请求在专项测试里被拦截为确定性数据，不能据此声称供应商线上可用。
+`npm test` 含真实临时 PostgreSQL 的账户 API/浏览器回归、日历套件与行情交互回归；需先启动 Docker。`npm run test:account` 可单跑账户与自选模型，测试签名会话不是已完成真实 GitHub OAuth 的证据。行情请求在专项测试里被拦截为确定性数据，不能据此声称供应商线上可用。
 浏览器 runner 按摘要轮询完成，不改回 `networkidle0` 等待；新增异步套件用 test-harness 的 `checkAsync`，并在 `tests.html` 中 await 对应入口。
 `node scripts/build-static.mjs` 生成可丢弃的 `dist/`；不要提交生成产物。
 

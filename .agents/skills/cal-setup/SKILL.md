@@ -11,6 +11,7 @@ description: 换电脑、首次克隆、安装依赖、启动失败、自维护�
 
 支持按以下 POSIX 命令在 macOS、Linux 或 Windows 的 WSL 中操作；原生 Windows 的 shell 与软链接行为未在此流程验收。
 安装 Node.js 24.x（自带 npm）、Python 3、Git；浏览器由项目的 Puppeteer 下载。
+完整 `npm test` 还需可用的 Docker Engine/Desktop：账户回归自动创建仅绑定 loopback 的临时 PostgreSQL 16 容器，不挂数据卷，结束后删除；无需生产数据库或 GitHub 密钥。
 在新电脑上检查实际版本，不沿用旧电脑的 SSH 主机别名或路径。
 
 ```bash
@@ -40,7 +41,7 @@ npm ci --prefix mcp
 npm run check:context
 ```
 
-网页是原生 ES modules 的静态 PWA，预览不需要打包；根目录依赖用于浏览器测试，`mcp/` 有独立的锁文件。
+网页是原生 ES modules 的静态 PWA，预览不需要打包；根目录开发依赖用于浏览器测试，生产依赖只供可选的 `account/` 账户服务使用，`mcp/` 有独立的锁文件。
 需要改代码时，先按 [cal-development](../cal-development/SKILL.md) 创建隔离 worktree，并在新 worktree 内安装依赖；依赖不会随 worktree 自动复制。
 
 ## 3. 通过 HTTP 打开页面，不双击 HTML
@@ -103,6 +104,7 @@ npm run check:portable
 
 命令不需要先安装根依赖。它按 Git 跟踪清单复制当前工作区文件（另含验收脚本自身），不复制任意未跟踪文件；新增源文件应先检查并加入 Git 清单再演练。
 不复制 Git 元数据、dotenv、个人 npm/Agent 配置或仓库外软链接；验收子进程不继承父进程凭据与 Node 注入配置。
+账户测试只透传当前 Docker context 的本机 Unix socket 地址，不复制 Docker 配置或连接远程 daemon；需先启动本机 Docker。
 启动命令的 npm/Node 驱动仍使用调用方环境；若它受个人 `NODE_OPTIONS` 或 npm 设置影响，先在干净终端启动，不能把子进程隔离当作入口驱动已隔离。
 在临时 HOME、npm/浏览器缓存中执行锁定安装、结构检查、Node/Python 测试、MCP 客户端测试、静态构建和浏览器交互。
 HTTP 仅监听 loopback 并由系统分配端口；各步骤串行、有超时，整轮工作预算 15 分钟，复制在文件边界检查取消；结束或 Ctrl-C 时终止本轮拥有的进程组并删除临时目录。

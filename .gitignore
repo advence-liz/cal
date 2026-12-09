@@ -1,4 +1,6 @@
 node_modules/
+.env
+.env.*
 /dist/
 /mcp/.wrangler/
 /mcp/worker-snapshots.generated.mjs
