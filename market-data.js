@@ -9,9 +9,19 @@ export const INSTRUMENTS = [
   entry('gold', 'hf_XAU', ['现货黄金', 'Spot gold'], 1, ['美元 / 盎司', 'USD / oz'], 'Asia/Shanghai', { kind: 'commodity', chartSymbol: 'OANDA:XAUUSD' }),
   entry('silver', 'hf_XAG', ['现货白银', 'Spot silver'], 1, ['美元 / 盎司', 'USD / oz'], 'Asia/Shanghai', { kind: 'commodity', chartSymbol: 'OANDA:XAGUSD' }),
   entry('wti', 'hf_CL', ['WTI 原油期货', 'WTI crude futures'], 1, ['美元 / 桶', 'USD / barrel'], 'Asia/Shanghai', { kind: 'commodity' }),
-  entry('usd-cnh', '133.USDCNH', ['美元 / 离岸人民币', 'USD / CNH'], 2, ['CNH / USD', 'CNH / USD'], 'Asia/Shanghai', { kind: 'offshore', digits: 4, history: 'offshore' }),
+  entry('usd-cnh', '133.USDCNH', ['美元 / 离岸人民币', 'USD / CNH'], 2, ['CNH / USD', 'CNH / USD'], 'Asia/Shanghai', { kind: 'offshore', digits: 4, history: 'offshore', daily: true }),
   entry('eur-usd', 'whEURUSD', ['欧元 / 美元', 'EUR / USD'], 2, ['USD / EUR', 'USD / EUR'], 'Asia/Shanghai', { kind: 'forex', digits: 5, history: true }),
-].map(i => ({ ...i, digits: i.digits ?? 2, source: i.kind === 'offshore' ? ['东方财富', 'Eastmoney'] : ['腾讯财经', 'Tencent Finance'], sourceUrl: i.kind === 'offshore' ? 'https://quote.eastmoney.com/forex/USDCNH.html' : `https://gu.qq.com/${i.code}` }));
+  entry('us-treasury-2y', 'US2Y', ['美国 2 年期国债收益率', 'US 2-year Treasury yield'], 3, ['% / 年', '% p.a.'], 'America/New_York', { kind: 'yield', field: 'EMG00001306', source: ['东方财富 Choice', 'Eastmoney Choice'], sourceUrl: 'https://data.eastmoney.com/cjsj/zmgzsyl.html' }),
+  entry('us-treasury-10y', 'US10Y', ['美国 10 年期国债收益率', 'US 10-year Treasury yield'], 3, ['% / 年', '% p.a.'], 'America/New_York', { kind: 'yield', field: 'EMG00001310', source: ['东方财富 Choice', 'Eastmoney Choice'], sourceUrl: 'https://data.eastmoney.com/cjsj/zmgzsyl.html' }),
+  entry('cn-treasury-10y', 'CN10Y', ['中国 10 年期国债收益率', 'China 10-year Treasury yield'], 3, ['% / 年', '% p.a.'], 'Asia/Shanghai', { kind: 'yield', digits: 4, field: 'EMM00166466', source: ['东方财富 Choice', 'Eastmoney Choice'], sourceUrl: 'https://data.eastmoney.com/cjsj/zmgzsyl.html' }),
+].map(i => ({ ...i, digits: i.digits ?? 2, source: i.source ?? (i.kind === 'offshore' ? ['东方财富', 'Eastmoney'] : ['腾讯财经', 'Tencent Finance']), sourceUrl: i.sourceUrl ?? (i.kind === 'offshore' ? 'https://quote.eastmoney.com/forex/USDCNH.html' : `https://gu.qq.com/${i.code}`) }));
+
+export function convertGold(usdPerTroyOunce, cnhPerUsd, grams) {
+  if (![usdPerTroyOunce, cnhPerUsd, grams].every(value => Number.isFinite(value) && value > 0)) return null;
+  const perGram = usdPerTroyOunce * cnhPerUsd / 31.1034768;
+  const total = perGram * grams;
+  return Number.isFinite(perGram) && Number.isFinite(total) ? { perGram, total } : null;
+}
 
 const number = value => typeof value === 'string' && value.trim() === '' ? NaN : typeof value === 'string' || typeof value === 'number' ? Number(value) : NaN;
 const validDate = (value, time = false) => {
@@ -50,14 +60,19 @@ export function parseTencent(text) {
   }
   return result;
 }
+const OFFSHORE_HISTORY_URL = 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=133.USDCNH&klt=101&fqt=0&lmt=60&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56';
 export function parseOffshore(payload) {
-  const f = payload?.data;
-  if (!f || typeof f.f58 !== 'string' || !f.f58.includes('离岸') || !Number.isInteger(f.f59) || f.f59 < 0 || f.f59 > 8 || !(f.f86 > 0)) return null;
-  const date = new Date(f.f86 * 1000);
-  if (!Number.isFinite(date.valueOf())) return null;
-  const scale = 10 ** f.f59;
-  const asOf = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).format(date);
-  return quote(number(f.f43) / scale, number(f.f60) / scale, number(f.f170) / 100, asOf);
+  const points = parseOffshoreHistory(payload);
+  const current = points.at(-1), previous = points.at(-2);
+  if (!current) return null;
+  for (const row of payload.data.klines) {
+    if (typeof row !== 'string') continue;
+    const [date, , close] = row.split(',');
+    const value = number(close);
+    if (validDate(date) && date >= current.date && (!(value > 0) || !Number.isFinite(value))) return null;
+  }
+  const change = previous ? current.close - previous.close : null;
+  return { price: current.close, asOf: current.date, previousClose: previous?.close ?? null, previousAsOf: previous?.date ?? null, change, changePercent: previous ? change / previous.close * 100 : null };
 }
 export function parseHistory(payload, code) {
   if (payload?.code !== 0) return [];
@@ -75,20 +90,46 @@ async function request(url, { fetcher = fetch, signal } = {}) {
   if (bytes.byteLength > 1000000) throw Error('Response too large');
   return bytes;
 }
+export function parseTreasuryYields(payload) {
+  const result = new Map();
+  if (payload?.success !== true || !Array.isArray(payload.result?.data)) return result;
+  const rows = payload.result.data.filter(row => validDate(row?.SOLAR_DATE) || validDate(row?.SOLAR_DATE, true));
+  for (const instrument of INSTRUMENTS.filter(i => i.kind === 'yield')) {
+    const observations = new Map();
+    for (const row of rows) {
+      const value = number(row[instrument.field]);
+      if (Number.isFinite(value)) observations.set(row.SOLAR_DATE.slice(0, 10), value);
+    }
+    const [current, previous] = [...observations].sort(([a], [b]) => b.localeCompare(a));
+    if (!current) continue;
+    result.set(instrument.id, { price: current[1], asOf: current[0], previousClose: previous?.[1] ?? null, previousAsOf: previous?.[0] ?? null, changeBp: previous ? (current[1] - previous[1]) * 100 : null });
+  }
+  return result;
+}
+
 export async function fetchQuotes(options = {}) {
   const selection = options.instruments ?? INSTRUMENTS;
-  const codes = selection.filter(i => i.kind !== 'offshore').map(i => i.code).join(',');
+  const codes = selection.filter(i => !['offshore', 'yield'].includes(i.kind)).map(i => i.code).join(',');
   const requests = [];
   if (codes) requests.push({ kind: 'tencent', url: `https://qt.gtimg.cn/q=${codes}` });
-  if (selection.some(i => i.kind === 'offshore')) requests.push({ kind: 'offshore', url: 'https://push2.eastmoney.com/api/qt/stock/get?secid=133.USDCNH&fields=f43,f58,f59,f60,f86,f169,f170' });
-  // At most two bounded requests; one failure must not discard the other feed.
-  // Home needs only one small request, not every available instrument.
-  const responses = await Promise.allSettled(requests.map(({ url }) => request(url, options)));
+  if (selection.some(i => i.kind === 'offshore')) requests.push({ kind: 'offshore', url: OFFSHORE_HISTORY_URL });
+  if (selection.some(i => i.kind === 'yield')) requests.push({ kind: 'yield', url: 'https://datacenter.eastmoney.com/api/data/get?type=RPTA_WEB_TREASURYYIELD&sty=ALL&st=SOLAR_DATE&sr=-1&p=1&ps=30' });
+  const responses = [];
+  let next = 0;
+  async function worker() {
+    while (next < requests.length) {
+      const index = next++;
+      try { responses[index] = { status: 'fulfilled', value: await request(requests[index].url, options) }; }
+      catch (reason) { responses[index] = { status: 'rejected', reason }; }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(2, requests.length) }, worker));
   const quotes = new Map(), errors = [];
   responses.forEach((response, index) => {
     if (response.status !== 'fulfilled') { errors.push(String(response.reason)); return; }
     try {
       if (requests[index].kind === 'tencent') for (const [id, q] of parseTencent(new TextDecoder('gb18030').decode(response.value))) quotes.set(id, q);
+      else if (requests[index].kind === 'yield') for (const [id, q] of parseTreasuryYields(JSON.parse(new TextDecoder().decode(response.value)))) quotes.set(id, q);
       else { const q = parseOffshore(JSON.parse(new TextDecoder().decode(response.value))); if (q) quotes.set('usd-cnh', q); }
     } catch (error) { errors.push(String(error)); }
   });
@@ -102,8 +143,7 @@ export function parseOffshoreHistory(payload) {
 export async function fetchHistory(instrument, options = {}) {
   if (!instrument.history) return [];
   if (instrument.history === 'offshore') {
-    const url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=133.USDCNH&klt=101&fqt=0&lmt=60&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56';
-    return parseOffshoreHistory(JSON.parse(new TextDecoder().decode(await request(url, options))));
+    return parseOffshoreHistory(JSON.parse(new TextDecoder().decode(await request(OFFSHORE_HISTORY_URL, options))));
   }
   const url = new URL('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get');
   url.searchParams.set('param', `${instrument.code},day,,,60,qfq`);

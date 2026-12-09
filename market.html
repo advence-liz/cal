@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="纳斯达克综合指数、标普 500、上证、黄金及主要市场报价。">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qt.gtimg.cn https://push2.eastmoney.com https://web.ifzq.gtimg.cn https://push2his.eastmoney.com; frame-src https://www.tradingview-widget.com; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://qt.gtimg.cn https://web.ifzq.gtimg.cn https://push2his.eastmoney.com https://datacenter.eastmoney.com; frame-src https://www.tradingview-widget.com; base-uri 'self'; form-action 'self'">
   <meta name="color-scheme" content="light dark">
   <title>市场行情 | 摸鱼日历</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -19,15 +19,50 @@
   <main class="market-terminal" id="market-terminal">
     <header class="market-heading">
       <h1 data-market-en="Markets">市场行情</h1>
-      <p data-market-en="Quotes may be delayed. Refreshes every 60 seconds while visible, not an exchange realtime feed.">行情可能延迟；页面可见时每 60 秒更新，不是交易所实时行情。</p>
+      <p data-market-en="Quotes may be delayed. Refreshes every 60 seconds while visible; Treasury yields and USD/CNH are daily references, not live trades.">行情可能延迟；页面可见时每 60 秒更新，国债收益率与 USD/CNH 为日频参考，并非实时成交。</p>
     </header>
+    <div class="market-dashboard">
+      <section class="market-overview" id="market-overview" aria-labelledby="market-overview-title">
+        <div class="market-overview__heading">
+          <h2 id="market-overview-title" data-market-en="Your watchlist">自选总览</h2>
+          <div class="market-overview__filters">
+            <button type="button" id="market-filter-favorites" aria-pressed="true" data-market-en="Favorites">只看自选</button>
+            <button type="button" id="market-filter-all" aria-pressed="false" data-market-en="All markets">全部行情</button>
+          </div>
+        </div>
+        <p class="hint" data-market-en="Favorites stay in this browser only. Select a name to view details.">自选仅保存在此浏览器；点击品种名称查看详情。</p>
+        <table>
+          <thead><tr><th scope="col" data-market-en="Instrument">品种</th><th scope="col" data-market-en="Quote">最新报价</th><th scope="col" data-market-en="Daily change">日变化</th><th scope="col" data-market-en="Favorite">自选</th></tr></thead>
+          <tbody id="market-overview-rows"></tbody>
+        </table>
+        <p id="market-overview-empty" class="hint" hidden data-market-en="No favorites yet. Choose All markets to add instruments.">还没有自选品种，切换「全部行情」即可添加。</p>
+      </section>
+      <section class="market-gold-converter" id="market-gold-converter" aria-labelledby="market-gold-title">
+        <h2 id="market-gold-title" data-market-en="Gold conversion">黄金换算</h2>
+        <p class="hint" data-market-en="Offshore renminbi estimate · CNH per gram">离岸人民币估算 · CNH / 克</p>
+        <p class="market-gold-rate"><output id="market-gold-per-gram">—</output> <span data-market-en="CNH / g">CNH / 克</span></p>
+        <div class="market-gold-weight">
+          <label for="market-gold-grams" data-market-en="Weight (grams)">克重（克）</label>
+          <input id="market-gold-grams" type="number" value="1" min="0" step="any" inputmode="decimal">
+        </div>
+        <p class="market-gold-total"><span data-market-en="Estimated value">估算总额</span><span><output id="market-gold-total">—</output> CNH</span></p>
+        <p id="market-gold-status" class="hint" role="status" aria-live="polite"></p>
+        <p id="market-gold-times" class="hint"></p>
+        <p class="hint" data-market-en="Uses daily offshore USD/CNH, not onshore CNY or a live exchange rate. The current daily bar may be open; sources may be delayed or asynchronous. Not a domestic gold or jewelry-store price; excludes fees, taxes and premiums.">采用离岸 USD/CNH 日线参考值，非在岸 CNY 或实时换汇价；当日日线可能尚未收盘，两项来源可能延迟或不同步。不是境内金价或金店售价，不含工费、税费与溢价。</p>
+        <details class="market-gold-method">
+          <summary data-market-en="How it is calculated">换算口径</summary>
+          <p data-market-en="USD per troy ounce × CNH per USD ÷ 31.1034768 = CNH per gram. Multiply by weight for the estimate.">美元/金衡盎司 × CNH/美元 ÷ 31.1034768 = CNH/克，再乘克重得出估算总额。</p>
+          <a href="https://www.nist.gov/system/files/documents/2017/05/09/Precious-Metals-Conversion-Information-march2015.pdf" target="_blank" rel="noopener noreferrer" data-market-en="NIST: one troy ounce is 31.1034768 grams">NIST：1 金衡盎司 = 31.1034768 克</a>
+        </details>
+      </section>
+    </div>
     <div class="market-layout">
       <nav class="market-watchlist" id="market-watchlist" aria-labelledby="market-watchlist-label">
         <h2 id="market-watchlist-label" data-market-en="Watchlist">关注列表</h2>
       </nav>
       <section class="market-detail" aria-labelledby="market-active">
         <div class="market-detail__heading">
-          <h2 id="market-active"></h2>
+          <h2 id="market-active" tabindex="-1"></h2>
           <span id="market-symbol" class="market-symbol"></span>
         </div>
         <div class="market-quote">
