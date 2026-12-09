@@ -6,20 +6,27 @@ const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => root.dataset.theme || (darkScheme.matches ? 'dark' : 'light');
 const price = (instrument, value) => new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: instrument.digits, maximumFractionDigits: instrument.digits }).format(value);
 const make = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text !== undefined) el.textContent = text; return el; };
+const currentPublication = quote => quote?.asOf === new Date(Date.now()).toISOString().slice(0, 10);
 
 // One feed per page. At most two quote requests at once, never overlapping
 // refreshes; bounded requests, abort on hide/navigation, no persisted fake quotes.
 function createFeed(render, instruments = INSTRUMENTS, afterRefresh = () => {}) {
   const state = { quotes: new Map(), missing: new Set(), loading: false, received: 0 };
-  let running = false, timer, controller;
+  let running = false, timer, controller, expiryTimer;
+  function paint() {
+    clearTimeout(expiryTimer);
+    const exchange = state.quotes.get('usd-cnh');
+    if (exchange && currentPublication(exchange)) expiryTimer = setTimeout(paint, Date.parse(`${exchange.asOf}T00:00:00Z`) + 86400000 - Date.now());
+    render(state);
+  }
   async function refresh() {
     if (!running || document.hidden || state.loading) return;
-    if (!navigator.onLine) { render(state); return; }
+    if (!navigator.onLine) { paint(); return; }
     clearTimeout(timer);
     controller = new AbortController();
     const signal = controller.signal;
     state.loading = true;
-    render(state);
+    paint();
     try {
       const result = await fetchQuotes({ signal, instruments });
       if (signal.aborted) return;
@@ -28,18 +35,19 @@ function createFeed(render, instruments = INSTRUMENTS, afterRefresh = () => {}) 
       state.received = Date.now();
     } finally {
       state.loading = false;
-      if (!signal.aborted) { render(state); afterRefresh(); }
+      if (!signal.aborted) { paint(); afterRefresh(); }
       if (running && !document.hidden) timer = setTimeout(refresh, signal.aborted ? 0 : 60000);
     }
   }
   function start() {
     running = true;
+    paint();
     if (!state.received || Date.now() - state.received >= 60000) void refresh();
     else { clearTimeout(timer); timer = setTimeout(refresh, 60000 - (Date.now() - state.received)); }
   }
-  function stop() { running = false; clearTimeout(timer); controller?.abort(); }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); controller?.abort(); } else if (running) start(); });
-  window.addEventListener('offline', () => { controller?.abort(); state.missing = new Set(INSTRUMENTS.map(i => i.id)); render(state); });
+  function stop() { running = false; clearTimeout(timer); clearTimeout(expiryTimer); controller?.abort(); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); clearTimeout(expiryTimer); controller?.abort(); } else if (running) start(); });
+  window.addEventListener('offline', () => { controller?.abort(); state.missing = new Set(INSTRUMENTS.map(i => i.id)); paint(); });
   window.addEventListener('online', () => { if (running) void refresh(); });
   window.addEventListener('pagehide', stop);
   window.addEventListener('pageshow', event => { if (event.persisted) start(); });
@@ -50,7 +58,7 @@ function quoteStatus(state, id) {
   if (state.missing.has(id)) return state.quotes.has(id) ? t('更新失败 · 保留上次报价', 'Update failed · Last quote') : t('报价暂不可用', 'Quote unavailable');
   if (!state.quotes.has(id)) return t('加载中…', 'Loading…');
   const instrument = INSTRUMENTS.find(i => i.id === id);
-  if (instrument?.daily) return t('日线参考 · 当日未必收盘', 'Daily reference · Session may be open');
+  if (instrument?.daily) return currentPublication(state.quotes.get(id)) ? t('日频参考 · 非实时汇率', 'Daily reference · Not live FX') : t('参考数据已过期 · 保留上次报价', 'Reference expired · Last quote');
   return instrument?.kind === 'yield' ? t('日频参考', 'Daily reference') : t('可能延迟', 'May be delayed');
 }
 function dailyChange(instrument, q) {
@@ -201,18 +209,20 @@ function setupGoldConverter() {
   function render(state) {
     latestState = state;
     const gold = state.quotes.get('gold'), exchange = state.quotes.get('usd-cnh');
-    const unavailable = !navigator.onLine || ['gold', 'usd-cnh'].some(id => state.missing.has(id));
+    const expired = exchange && !currentPublication(exchange);
+    const unavailable = expired || !navigator.onLine || ['gold', 'usd-cnh'].some(id => state.missing.has(id));
     const rate = !unavailable && gold && exchange ? convertGold(gold.price, exchange.price, 1) : null;
     const amount = rate ? convertGold(gold.price, exchange.price, grams.valueAsNumber) : null;
     const format = value => new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
     perGram.textContent = rate ? format(rate.perGram) : '—';
     total.textContent = amount ? format(amount.total) : '—';
     if (!navigator.onLine) status.textContent = t('离线，暂不换算；联网后自动更新。', 'Offline; conversion is paused until reconnected.');
+    else if (expired) status.textContent = t('汇率已跨 UTC 发布日，暂不换算；等待当日快照。', 'FX publication expired at UTC rollover. Conversion paused until today’s snapshot.');
     else if (unavailable) status.textContent = t('金价或汇率更新失败，暂不换算，避免混用新旧报价。', 'Gold or FX update failed. Conversion paused to avoid mixing old and new quotes.');
     else if (!rate) status.textContent = state.loading ? t('正在获取金价和汇率…', 'Loading gold and FX quotes…') : t('金价或离岸汇率暂不可用。', 'Gold or offshore FX quote unavailable.');
     else if (!amount) status.textContent = t('请输入大于 0 克的有效重量。', 'Enter a valid weight greater than 0 grams.');
-    else status.textContent = state.loading ? t('正在更新，当前为上次估算。', 'Updating; showing the previous estimate.') : t('采用离岸汇率日线参考值估算，非实时换汇价。', 'Estimated using a daily offshore FX reference, not a live exchange rate.');
-    times.textContent = `${t('金价时间', 'Gold time')}: ${gold?.asOf || '—'} (Asia/Shanghai)\n${t('USD/CNH 日线日期', 'USD/CNH daily date')}: ${exchange?.asOf || '—'}\n${t('当日日线可能尚未收盘；两项来源并非同一时刻。', 'The current daily bar may be open; sources are not synchronized.')}`;
+    else status.textContent = state.loading ? t('正在更新，当前为上次估算。', 'Updating; showing the previous estimate.') : t('采用离岸汇率日频参考值估算，非实时换汇价。', 'Estimated using a daily offshore FX reference, not a live exchange rate.');
+    times.textContent = `${t('金价时间', 'Gold time')}: ${gold?.asOf || '—'} (Asia/Shanghai)\n${t('USD/CNH 数据发布日期 (UTC)', 'USD/CNH publication date (UTC)')}: ${exchange?.asOf || '—'}\n${t('发布日期不是市场报价时刻；两项来源并非同一时刻。', 'Publication dates are not market quote times; sources are not synchronized.')}`;
   }
   grams.addEventListener('input', () => render(latestState));
   return render;
@@ -255,9 +265,9 @@ function setupMarket(terminal) {
       document.querySelector('#market-daily').textContent = q?.changeBp != null ? `${t('较上一有效数据日', 'vs previous observation')} ${dailyChange(instrument, q)} (${q.previousAsOf})` : t('暂无可比前值', 'No previous observation');
       document.querySelector('#market-quote-time').textContent = q ? `${t('数据日期', 'Observation date')}: ${q.asOf}` : '';
     } else {
-      const baseline = instrument.daily ? t('较上一日线', 'vs previous daily bar') : instrument.id === 'wti' ? t('较前结算', 'vs previous settlement') : t('较前收盘', 'vs previous close');
-      document.querySelector('#market-daily').textContent = q?.changePercent != null ? `${baseline} ${q.change >= 0 ? '+' : ''}${price(instrument, q.change)} (${q.changePercent >= 0 ? '+' : ''}${q.changePercent.toFixed(2)}%)${instrument.daily ? ` (${q.previousAsOf})` : ''}` : t('暂无可比前值', 'No previous observation');
-      document.querySelector('#market-quote-time').textContent = q ? instrument.daily ? `${t('数据日期', 'Observation date')}: ${q.asOf}` : `${t('报价时间', 'Quote time')}: ${q.asOf} (${instrument.timeZone})` : '';
+      const baseline = instrument.id === 'wti' ? t('较前结算', 'vs previous settlement') : t('较前收盘', 'vs previous close');
+      document.querySelector('#market-daily').textContent = q?.changePercent != null ? `${baseline} ${q.change >= 0 ? '+' : ''}${price(instrument, q.change)} (${q.changePercent >= 0 ? '+' : ''}${q.changePercent.toFixed(2)}%)` : t('暂无可比前值', 'No previous observation');
+      document.querySelector('#market-quote-time').textContent = q ? instrument.daily ? `${t('数据发布日期 (UTC)', 'Publication date (UTC)')}: ${q.asOf}` : `${t('报价时间', 'Quote time')}: ${q.asOf} (${instrument.timeZone})` : '';
     }
     document.querySelector('#market-quote-status').textContent = quoteStatus(state, instrument.id);
     document.querySelector('#market-refresh').disabled = state.loading || !navigator.onLine;
