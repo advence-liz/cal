@@ -211,6 +211,156 @@ test('cancelled GitHub sign-in preserves incoming favorites for explicit import 
   assert.equal(retried.status, 200);
 });
 
+test('guest login lives in both top-right headers and hands favorites to GitHub directly', { timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer');
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+  const shots = process.env.CAL_ACCOUNT_SCREENSHOTS;
+  try {
+    for (const path of ['/', '/market.html']) {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      let destination, callback;
+      await page.setRequestInterception(true);
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.origin === 'https://github.com') { destination = url; void request.respond({ contentType: 'text/html', body: '<p>Provider handoff</p>' }); }
+        else if (url.origin === base) {
+          if (url.pathname === '/api/auth/sign-in/social') callback = new URL(JSON.parse(request.postData()).callbackURL);
+          void request.continue();
+        } else void request.abort();
+      });
+      await page.goto(`${base}${path}`);
+      await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('未登录'));
+      assert.equal(await page.$eval('#market-account-login', el => Boolean(el.closest('body > header'))), true);
+      assert.equal(await page.$('#market-overview #market-account-login'), null);
+      for (const width of [1600, 1280, 390, 320]) {
+        await page.setViewport({ width, height: 900 });
+        const box = await page.$eval('#market-account-login', el => { const r = el.getBoundingClientRect(); return { top: r.top, right: r.right, width: r.width, height: r.height }; });
+        assert.ok(box.top <= 24 && width - box.right <= 25, `Header corner: ${path}/${width}`);
+        assert.ok(box.width >= 40 && box.height >= 40);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (shots && width !== 320) await page.screenshot({ path: join(shots, `guest-${path === '/' ? 'home' : 'market'}-${width}.png`) });
+      }
+      await page.click(path === '/' ? '#languageToggle' : '#market-language');
+      await page.waitForFunction(() => document.querySelector('#market-account-login')?.textContent.includes('Sign in'));
+      assert.equal(await page.$eval('#market-account-login svg', el => el.getAttribute('aria-hidden')), 'true');
+      for (const width of [1600, 1280, 390, 320]) {
+        await page.setViewport({ width, height: 900 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `English overflow: ${path}/${width}`);
+        const account = await page.$eval('.account-header', el => el.getBoundingClientRect().left);
+        const previous = await page.$eval('.topbar-right, #market-language', el => el.getBoundingClientRect().right);
+        if (width >= 1280 || path !== '/') assert.ok(previous <= account, `Header overlap: ${path}/${width}`);
+      }
+      await Promise.all([page.waitForNavigation(), page.click('#market-account-login')]);
+      assert.equal(destination?.pathname, '/login/oauth/authorize');
+      assert.equal(destination.searchParams.get('redirect_uri'), `${base}/api/auth/callback/github`);
+      assert.equal(callback.origin, base);
+      assert.equal(callback.pathname, '/market.html');
+      assert.equal(callback.searchParams.get('import'), 'shanghai,nasdaq,gold');
+      await context.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('header login explains unavailable or offline accounts and preserves empty favorites on mirrors', { timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer');
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+  try {
+    for (const path of ['/', '/market.html']) {
+      for (const mode of ['local', 'error', 'mirror']) {
+        const context = await browser.createBrowserContext();
+        const page = await context.newPage();
+        await page.evaluateOnNewDocument(() => localStorage.setItem('cal:market-favorites', '[]'));
+        let retry = false, destination;
+        await page.setRequestInterception(true);
+        page.on('request', request => {
+          const url = new URL(request.url());
+          if (url.origin === 'https://sync.example.test') {
+            destination = url;
+            void request.respond({ contentType: 'text/html', body: '<p>Canonical handoff</p>' });
+          } else if (url.pathname === '/account-config.json') {
+            void request.respond({ status: mode === 'error' && !retry ? 503 : 200, contentType: 'application/json', body: JSON.stringify({ origin: retry ? base : mode === 'mirror' ? 'https://sync.example.test' : null }) });
+          } else if (url.origin === base) void request.continue();
+          else void request.abort();
+        });
+        await page.goto(`${base}${path}`);
+        await page.waitForFunction(() => !document.querySelector('#market-account-login').disabled);
+        if (mode === 'mirror') {
+          await Promise.all([page.waitForNavigation(), page.click('#market-account-login')]);
+          assert.equal(destination.pathname, '/market.html');
+          assert.equal(destination.searchParams.get('import'), '');
+        } else {
+          await page.click('#market-account-login');
+          assert.equal(await page.$eval('#market-account-menu', el => el.hidden), false);
+          assert.equal(await page.$eval('#market-account-login', el => el.getAttribute('aria-expanded')), 'true');
+          assert.match(await page.$eval('#market-account-status', el => el.textContent), mode === 'local' ? /尚未配置/ : /连接失败/);
+          retry = true;
+          await page.click('#market-account-sync');
+          await page.waitForFunction(() => document.querySelector('#market-account-status').textContent.includes('未登录'));
+          await page.keyboard.press('Escape');
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'market-account-login');
+          await page.setOfflineMode(true);
+          await page.waitForFunction(() => !navigator.onLine);
+          await page.click('#market-account-login');
+          assert.equal(await page.$eval('#market-account-menu', el => el.hidden), false);
+          assert.match(await page.$eval('#market-account-status', el => el.textContent), /离线/);
+          assert.equal(await page.$eval('#market-account-sync', el => el.disabled), true);
+          assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('cal:market-favorites'))), []);
+        }
+        await context.close();
+      }
+    }
+  } finally { await browser.close(); }
+});
+
+test('signed-in header avatar has an accessible, bounded menu on both pages', { timeout: 60000 }, async () => {
+  const context = await runtime.auth.$context;
+  const session = await context.internalAdapter.createSession(other.id);
+  const signature = createHmac('sha256', secret).update(session.token).digest('base64');
+  const { default: puppeteer } = await import('puppeteer');
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+  try {
+    await browser.setCookie({ name: 'cal-account.session_token', value: encodeURIComponent(`${session.token}.${signature}`), domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' });
+    const page = await browser.newPage();
+    await page.evaluateOnNewDocument(() => localStorage.removeItem('cal:language'));
+    await page.setRequestInterception(true);
+    page.on('request', request => { if (new URL(request.url()).origin === base) void request.continue(); else void request.abort(); });
+    for (const path of ['/', '/market.html']) {
+      await page.goto(`${base}${path}`);
+      await page.waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('已同步'));
+      assert.equal(await page.$eval('#market-account-avatar', el => el.textContent.trim()), 'S');
+      assert.equal(await page.$eval('#market-account-menu', el => el.hidden), true);
+      for (const width of [1600, 1280, 390, 320]) {
+        await page.setViewport({ width, height: 900 });
+        await page.click('#market-account-avatar');
+        assert.equal(await page.$eval('#market-account-avatar', el => el.getAttribute('aria-expanded')), 'true');
+        assert.equal(await page.$eval('#market-account-avatar', el => el.getAttribute('aria-controls')), 'market-account-menu');
+        const box = await page.$eval('#market-account-menu', el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; });
+        assert.ok(box.left >= 15 && box.right <= width - 15);
+        assert.equal(await page.$eval('#market-account-logout', el => el.hidden || el.disabled), false);
+        if (process.env.CAL_ACCOUNT_SCREENSHOTS && width !== 320) {
+          await page.screenshot({ path: join(process.env.CAL_ACCOUNT_SCREENSHOTS, `signed-${path === '/' ? 'home' : 'market'}-${width}.png`) });
+          await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+          await page.waitForFunction(() => document.getAnimations().length === 0);
+          await page.screenshot({ path: join(process.env.CAL_ACCOUNT_SCREENSHOTS, `signed-${path === '/' ? 'home' : 'market'}-${width}-dark.png`) });
+          await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+          await page.waitForFunction(() => document.getAnimations().length === 0);
+        }
+        await page.keyboard.press('Escape');
+        assert.equal(await page.$eval('#market-account-menu', el => el.hidden), true);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'market-account-avatar');
+      }
+      await page.click('#market-account-avatar');
+      await page.click('main');
+      assert.equal(await page.$eval('#market-account-menu', el => el.hidden), true);
+      await page.click(path === '/' ? '#languageToggle' : '#market-language');
+      await page.click('#market-account-avatar');
+      await page.waitForFunction(() => document.querySelector('#market-account-logout')?.textContent === 'Sign out');
+      await page.keyboard.press('Escape');
+    }
+  } finally { await browser.close(); }
+});
+
 test('guest browser favorites remain editable while account discovery is pending', { timeout: 15000 }, async () => {
   const { default: puppeteer } = await import('puppeteer');
   const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
@@ -257,8 +407,11 @@ test('browser sign-out stays available after an authenticated watchlist load fai
     assert.equal(await page.$eval('#market-account-logout', el => el.hidden || el.disabled), false);
     assert.equal(await page.$eval('#market-account-import', el => el.disabled), true);
     assert.equal(await page.$eval('#market-overview-empty', el => el.hidden), true);
+    await page.click('#market-account-avatar');
     await page.click('#market-account-logout');
     await page.waitForFunction(() => !document.querySelector('#market-account-login').hidden);
+    await page.waitForFunction(() => document.activeElement.id === 'market-account-login');
+    assert.equal(await page.$eval('#market-account-menu', el => el.hidden), true);
     assert.equal((await pool.query('SELECT count(*) FROM "session" WHERE token = $1', [session.token])).rows[0].count, '0');
   } finally { await browser.close(); }
 });
@@ -298,9 +451,11 @@ test('browser sync persists across two devices, isolates guest storage and pause
     await pages[0].click('#market-filter-all');
     await pages[0].click('[data-favorite-id="gold"]');
     await pages[0].waitForFunction(() => document.querySelector('[data-favorite-id="gold"]')?.getAttribute('aria-pressed') === 'true');
+    await pages[1].click('#market-account-avatar');
     await pages[1].click('#market-account-sync');
     await pages[1].waitForFunction(() => document.querySelector('[data-favorite-id="gold"]')?.getAttribute('aria-pressed') === 'true');
     assert.deepEqual(await pages[0].evaluate(() => JSON.parse(localStorage.getItem('cal:market-favorites'))), ['wti']);
+    await pages[0].click('#market-account-avatar');
     await pages[0].click('#market-account-import');
     await pages[0].waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('同步失败'));
     assert.equal(new URL(pages[0].url()).searchParams.get('import'), 'wti');
