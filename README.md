@@ -6,6 +6,12 @@
 | --- | --- |
 | 打开日历 | [GitHub Pages](https://advence-liz.github.io/cal/) · [Render](https://moyu-calendar.onrender.com/) |
 | 让 AI 查假期或算工作日 | [接入只读 MCP](#用-mcp-查假期和算工作日) |
+| 换电脑、首次开发 | [初始化与安装](.agents/skills/cal-setup/SKILL.md) |
+| 修改与验证功能 | [开发、测试和 UI 验收](.agents/skills/cal-development/SKILL.md) |
+| 发布或回滚 | [GitHub Pages 与 Render](.agents/skills/cal-release/SKILL.md) |
+| 维护假日、宜忌或行情 | [数据与自动任务维护](.agents/skills/cal-maintenance/SKILL.md) |
+
+项目维护知识都在仓库内，AI 从 [CLAUDE.md](CLAUDE.md) 按场景进入；不依赖作者电脑的 memory、个人 skills 或公司 MCP。
 
 ## 两个网页入口都能离线使用
 

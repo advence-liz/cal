@@ -30,7 +30,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Check for new lunar-javascript release
         id: check
@@ -44,7 +44,8 @@ jobs:
         if: steps.check.outputs.changed == 'true'
         continue-on-error: true
         run: |
-          npm install
+          npm ci
+          npm exec -- puppeteer browsers install chrome
           python3 -m http.server 8080 &
           for i in $(seq 1 20); do
             curl -sf http://localhost:8080/tests.html > /dev/null && break

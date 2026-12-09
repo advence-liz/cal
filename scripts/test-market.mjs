@@ -61,7 +61,7 @@ export async function testMarket(browser, base) {
       if (id === 'wti') assert.match(await page.$eval('#market-active', el => el.textContent), /期货/);
     }
     await page.click('#market-watchlist a[href="#nasdaq"]');
-    await page.waitForSelector('#market-chart svg');
+    await page.waitForFunction(() => document.querySelector('#market-chart svg')?.getAttribute('aria-label') === '纳斯达克综合指数 日线走势');
     assert.equal((await page.$$('#market-chart iframe')).length, 0);
     await page.$eval('.market-history-hit', el => el.focus());
     assert.match(await page.$eval('.market-chart-tooltip', el => el.textContent), /2026-12-07/);
