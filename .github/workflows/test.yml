@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test scripts/build-static.test.mjs
+      - run: node --test scripts/build-static.test.mjs scripts/market-data.test.mjs scripts/project-context.test.mjs
       - run: npm ci --prefix mcp
       - run: npm test --prefix mcp
 

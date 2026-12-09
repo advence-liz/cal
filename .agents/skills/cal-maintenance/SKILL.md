@@ -1,58 +1,111 @@
 ---
 name: cal-maintenance
-description: 摸鱼日历 PWA（本仓库）的项目维护手册——本地测试、宜忌/假日数据口径与自动同步机制、UI 改动验证与部署回归、Service Worker 缓存管理。触发：在这个仓库改代码/修 bug/改 UI 后要验证、"同步宜忌"、"升级 lunar.js"、"假日数据"、"跑测试"、"部署验证"、"sw 缓存"、"这个项目的口径/机制是什么"。
+description: 维护假日、宜忌、lunar、行情来源或排查定时同步任务时使用。
 ---
 
-# cal-maintenance — 本项目维护手册
+# 数据维护以来源口径和安全闸为准
 
-零构建静态 PWA（GitHub Pages 发布），无打包器。所有运行时外部依赖已于 2026-11-09 清零。
-改动前先读 `docs/access-acceleration.md`（发布端路线）和本文档，别凭记忆动手。
+新机安装走 [cal-setup](../cal-setup/SKILL.md)，开发测试走 [cal-development](../cal-development/SKILL.md)，线上发布走 [cal-release](../cal-release/SKILL.md)。
+先确定要维护的数据链路；不要把缓存数据、未公布年份、供应商延迟或维护任务失败直接归为算法 bug。
 
-## 口径知识（改数据相关代码前必读）
+## 宜忌以 2345 为对照，不擅自纠正口径
 
 - **宜/忌没有行业权威**：各网站各流派口径互不相同，本站口径 = **2345万年历**（lunar.js 的 yiji 表是 6tail 对 tools.2345.com 的逆向快照，与 2345 实测 ~99.5% 一致）。
 - 用户红线：**不一致不可接受，延迟可以接受**。任何宜忌改动都要过「与 2345 对照」这道闸。
 - 残余差异三类：2345 侧错别字（verbatim 保留，如「雇庸」）、**临近午夜的节气日**（2345 与 lunar.js 的 ΔT 分钟级差异导致月建归属翻转，例：2026-06-05 芒种 23:48）、快照冻结漂移（靠每日同步覆盖层解决）。
 - `getDayYi(sect)` 的 sect=1（节气当天切换月建）是本站口径，2345 观测行为与此一致，勿改。
 
-## 数据/自动化机制（三条链路，全部无人值守）
+## 先确定五条自动化链路，再看实际运行结果
 
-| 机制 | 触发 | 内容 | 安全闸 |
-|---|---|---|---|
-| 宜忌每日同步 | cron `30 18 * * *`（北京 02:30） | `scripts/sync-yiji-2345.mjs` 爬 2345 今年+明年 → diff-only 覆盖层 `data/yiji-overrides.js` | 限流比例>1% 中止；覆盖>3% 打 `needs-human-decision` 不自动合并 |
-| lunar.js 月度检查 | cron `0 3 2 * *` | `scripts/vendor-lunar-check.mjs` 发版检测 + 733 天金标比对 | 金标有漂移 → PR 挂标签人工决策（口径问题不是 bug） |
-| 假日数据 vendoring | cron `0 4 2 * *` | `scripts/vendor-holiday-cn.mjs` 拉 holiday-cn [y-1,y,y+1] 入仓 | 上游占位文件(days:[])不覆盖已发布数据；fetch 失败 exit 1 不写 |
+| 链路 | 工作流文件 | 行为与安全闸 |
+| --- | --- | --- |
+| 中国假日 | `holiday-vendor.yml` | 前/当/后年快照；空占位不覆盖已发布数据；测试失败留人工 PR |
+| 国际假日 | `holiday-vendor-intl.yml` | 官方来源解析；默认分支执行；变更留 PR 人工核对 |
+| 印度/巴西来源巡检 | `holiday-source-review.yml` | 提示官方来源待复核，不直接写假日数据 |
+| lunar.js 版本 | `vendor-lunar-update.yml` | 当前/次年及临界日期金标对比；漂移或测试失败不自动合并 |
+| 宜忌覆盖层 | `yiji-sync.yml` | 限流 >1% 中止；覆盖 >3% 或测试失败留人工决策 |
 
-共通 CI 契约：脚本末尾打印 `changed=`/`suspicious=` 供 workflow `grep` 进 `$GITHUB_OUTPUT`；PR 自动 squash-merge 仅当「无漂移 && 测试绿」。跑手动触发用 `gh workflow run <name>`。
-
-**改这些脚本时**：diff 比较用的是规范化 map（canonic JSON）而非文件文本——生成文件头带同步日期，比文本会天天假阳性。
-
-## 本地测试
+调度时刻、权限、输入和合并条件以 `.github/workflows/` 对应文件为准；定时配置不代表最近一次执行成功。
 
 ```bash
-# 需要先起本地 server（8080 常被占，换端口）：
-python3 -m http.server 8127 &
-TEST_PORT=8127 npm test
+gh run list --repo advence-liz/cal --workflow yiji-sync.yml --limit 5
+gh run view "$RUN_ID" --repo advence-liz/cal --log-failed
 ```
 
-- 套件是浏览器内跑的（`tests.html` + puppeteer 读取各 `summary-*` h2），不是 node test
-- 新增异步测试套件：test-harness 有 `checkAsync`，`runTests()` 可为 async，tests.html 里对应 `await`
-- runner 是轮询摘要完成制（不等 networkidle0），别改回去——会卡 30s 超时
-- 当前规模：workday 10 + calendar 20 + lunar 8 + bridge-plan 11 + holidays 6 = 55 项
+手动远程运行会抓取外部数据、创建 PR，部分链路还可能自动合并；取得本次授权后才触发。
+五条工作流目前都没有手工参数，不编造 `-f year=` 等输入；示例：
 
-## 改动后验收三步（UI 改动必做）
+```bash
+gh workflow run yiji-sync.yml --repo advence-liz/cal --ref main
+```
 
-1. **回归**：`TEST_PORT=<port> npm test` 全绿
-2. **真机 UI check**：`agent-browser` 截图看实际渲染，多档视口（宽屏 1600 / 中屏 1280 / 手机 390）
-   - **铁律：必须 `--session <name>` 隔离**（共享机器，default session 会撞别的窗口）；机器容器环境需 `--args "--no-sandbox"`
-   - 设置视口：`agent-browser --session <name> set viewport <w> <h>`（没有单独的 resize 命令）
-3. **部署回归**：push 后 `gh run list` 看 Tests + pages-build-deployment 两个 run 绿，再 curl 线上关键文件/agent-browser 开线上页验证（等到内容生效用 `until curl|grep` 轮询，别裸 sleep）
+记录新 run ID 并查看结果；没有变化不等于失败。
+脚本输出契约不同（`changed`、`suspicious`、`drift`、`unpublished` 等），修改时逐一核对调用方；使用 `tee` 时保留 `set -o pipefail`。
+生成时间不属于业务变化，比较规范化数据而不是整个文件文本。
 
-## 惯例与坑
+## 本地维护先隔离，把干运行与写入分开
 
-- **改 shell 文件（index.html/app.js/styles.css/任一 js）必须 bump `service-worker.js` 的 `CACHE_NAME`**（写本文时 v7，以文件为准），否则老 PWA 客户端可能拿旧文件
-- `.main` 布局是 grid-template-areas 三档：≥1360px 三栏（拼假|日历|工具）、821–1359 双栏、≤820 单列；调位置只动 `styles.css` 的 areas
-- 2345 爬虫从**真实页面上下文**内 fetch（直连会被限流返回「无」）；CI 跑 7 分钟左右是正常的
-- `node -e` 操作日期时用过 `getDay()`（星期几）冒充 `getDate()`（几号）导致整月数据错误——lunar.js 校验会拒，但别再犯
-- bash 管道里跑 node 脚本必须 `set -o pipefail`（tee 会吞退出码，出现过假绿）
-- 宜忌覆盖层数据 `data/yiji-overrides.js` 是 AUTO-GENERATED，手改会被下一次同步冲掉；要改口径先改脚本
+完成 setup 后，在干净任务分支/worktree 中只执行所需的一条，不连跑全部同步。
+
+| 命令 | 写入范围 |
+| --- | --- |
+| `node scripts/vendor-holiday-cn.mjs` | 更新中国假日快照 |
+| `python3 -I scripts/vendor_holidays_intl.py us` | 默认 dry-run；不写入 |
+| `python3 -I scripts/vendor_holidays_intl.py us --apply` | 写 US 快照；其他地区先查脚本支持列表 |
+| `python3 -IB scripts/check_holiday_sources.py` | 网络巡检，不写假日数据 |
+| `node scripts/vendor-lunar-check.mjs` | 有新版时替换 vendor，可能生成漂移报告 |
+| `node scripts/sync-yiji-2345.mjs` | 抓取后重建宜忌覆盖层 |
+
+中国假日同步按年份逐个写入，后续年份失败时先前文件可能已改变；失败后先看 diff，不能假设整批回滚。
+2345 必须从真实页面上下文抓取，直连接口可能返回空「无」；按脚本节奏运行，不为提速扩大并发或绕过限流闸。
+执行宜忌/lunar 维护前，先检查下面的已知阻塞；不要仅修复加载就重新启用自动发布。
+
+## 宜忌与 lunar 自动更新存在待单独修复的阻塞
+
+| 已知问题 | 已核对证据/影响 | 处置边界与理由 |
+| --- | --- | --- |
+| UMD 加载失败 | Node 24 离线复现 `Cannot set properties of undefined (setting 'ShouXingUtil')`；两个脚本都直接 require vendor | 不修：只恢复加载会重新放开下列未修复的自动写入路径 |
+| 宜忌失败响应可成为覆盖值 | `sync-yiji-2345.mjs` 将失败响应转为空“无/无”，低于整批 1% 阈值时可能发布 | 不修：需独立的数据保留策略与失败测试，不能在迁移文档中顺带改口径 |
+| 候选 lunar 在写权限任务中执行 | 更新流程在漂移/浏览器验收前执行下载代码，存在供应链风险 | 不修：需隔离候选校验与发布权限；`node:vm` 不是安全边界 |
+
+这不是新电脑没登录或 2345 网络故障；维护时先检查当前源码和最近运行，另开修复任务，为这些边界补失败测试后再授权恢复同步。
+不要绕过限流/漂移闸、扩大自动合并条件或将空数据作为“修好”的证据。
+
+更新后对照官方来源/2345，核对地区适用范围、受影响年份和临界日期，再执行 development 的检查与受影响的解析测试。
+lunar 金标漂移是口径变更，需人工决策；通过 release 发布后分别验证网页和需要更新的 MCP，不把本地生成当作线上完成。
+
+## 行情维护验证精确品种与来源
+
+`market-data.js` 是品种标识、单位、时间戳解析与请求的权威入口，`market.js` 负责展示与刷新。
+
+| 品种 | 来源标识 | 核对重点 |
+| --- | --- | --- |
+| 纳斯达克综合/标普 500 | 腾讯 `us.IXIC` / `us.INX` | 不是 Nasdaq 100、ETF 或无效 `us.SPX` |
+| 上证/恒生 | 腾讯 `sh000001` / `hkHSI` | 前收盘日涨跌不是整段图表涨跌 |
+| 现货金/银 | 腾讯 `hf_XAU` / `hf_XAG` | 美元/金衡盎司，不替换为期货 |
+| WTI 期货 | 腾讯 `hf_CL` | 美元/桶、较前结算；无合约月份，不拼造连续曲线 |
+| 美元/离岸人民币 | Currency API `usd.cnh`；维护者静态镜像优先、jsDelivr 备用 | 明确区分 `cnh` 与 `cny`；`date` 是 UTC 发布日，不是市场采样/收盘时间；仅接受当前 UTC 日快照，换日尚未发布时暂停；无原生日线或可比涨跌 |
+| 欧元/美元 | 腾讯 `whEURUSD` | 报价方向为每欧元多少美元 |
+| 美国 2/10 年、中国 10 年国债收益率 | 东方财富 Choice `RPTA_WEB_TREASURYYIELD` | `EMG00001306` / `EMG00001310` / `EMM00166466`；已是年化百分数，不再缩放 |
+
+国债是日频参考收益率，不是债券价格、票息或实时成交；单次查询最近 30 条报告，各字段独立取其中最近两个有效数据日，缺失不填零，允许合法零/负收益率；窗口内不足两次观察时明确无可比前值，不自动无限翻页。变化使用 BP：1 BP = 0.01 个百分点，不使用相对涨跌幅。
+黄金按美元/金衡盎司 × USD/CNH ÷ 31.1034768 换算 CNH/克，明确汇率为日频参考快照，不是实时换汇价、在岸 CNY 或金店售价；分别展示金价时间与汇率 UTC 发布日，任一来源更新失败或离线时暂停换算，不混用失败后保留的旧报价。Currency API 的具体上游供应商与采样时刻未公开，不能称官方/交易所收盘；备用 CDN 可能滞后，旧发布日期不能恢复换算。
+自选只在浏览器保存品种 ID，不保存报价；存储不可用时仍能在当前页面操作。首页保持原有三项名称与数值。
+
+四个股指与欧元/美元有最多 60 根原生日线，当日最后一点可能尚未收盘；不为 CNH 快照拼造历史或逐日发起几十次请求。
+金银参考图来自 TradingView，供应商可能不同；标题数值不依赖嵌入图。
+公开接口目前免 Key 可访问，不代表交易所实时授权、稳定性承诺或已核验的全面再分发授权；新增/商用展示重新核对条款。
+
+1. 用真实浏览器检查请求、CSP、原始响应的身份/字段和报价时间；远程文本仅解析，不 eval 或作为脚本执行。
+2. 新增来源时核对两个 HTML 的 CSP、静态发布白名单及 SW shell，只放行实际使用域名。
+3. 先为错误映射/解析写失败测试，再改实现；空值、零占位和无效时间不能成为有效报价。
+4. 模拟数据测试通过后逐项验真实源，并验更新失败保留旧价、首次失败缺失、离线与恢复刷新。
+
+报价只保留在当前页面会话内；缓存了 PWA 不等于离线时能获取新行情，日历核心数据仍可离线使用。
+换来源先用最小探针验证精确品种、CORS、更新时间和条款，不为恢复显示默默更换产品类型。
+
+## 保留数据生成中的易错边界
+
+- 枚举日期用 `getDate()`（几号），不把 `getDay()`（星期几）当日期。
+- 宜忌覆盖层是生成文件，手改会被下一次同步覆盖；改来源解析/生成逻辑后重建。
+- 保留原始拼写与数据口径，不以“纠正错别字”为由静默改写来源。

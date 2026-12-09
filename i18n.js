@@ -56,6 +56,8 @@ const staticText = {
   addNote: ['N 可为负（向前数）。N=0 返回起始日本身。', 'Use a negative N to go back. Zero returns the start date.'], source: ['数据源：', 'Source:'],
   prev: ['上月', 'Previous month'], next: ['下月', 'Next month'], theme: ['切换深色模式', 'Toggle dark mode'],
   activityLabel: ['按活动筛选宜办的日子', 'Filter suitable dates by activity'], findActivity: ['找最近一天 →', 'Find next date →'],
+  marketTitle: ['市场行情', 'Markets'], marketLink: ['查看全部行情', 'View all markets'],
+  marketDelay: ['可能延迟', 'May be delayed'],
   legacyNote: ['术语和详细解释保留中文原文。', 'Traditional terms and detailed notes are shown in Chinese.'],
 };
 export function translateStatic(root) {

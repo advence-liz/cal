@@ -13,7 +13,7 @@
   <meta name="twitter:title" content="摸鱼日历">
   <meta name="twitter:description" content="法定节假日、调休、农历宜忌 + 拼假攻略，帮你摸得明明白白。">
   <meta name="twitter:image" content="icon-512.png">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://qt.gtimg.cn; frame-src https://www.tradingview-widget.com; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self';">
   <meta name="theme-color" content="#fafafa">
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -22,6 +22,7 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="market.css">
 </head>
 <body>
   <header class="topbar">
@@ -146,6 +147,15 @@
     </aside>
 
     <aside class="tools">
+      <article class="tool-card market-card">
+        <h3 data-i18n="marketTitle">市场行情</h3>
+        <div id="market-home-quote"></div>
+        <div class="market-card__meta">
+          <span id="market-home-status" data-i18n="marketDelay">可能延迟</span>
+          <a href="market.html" data-i18n="marketLink">查看全部行情</a>
+        </div>
+      </article>
+
       <article class="tool-card">
         <h3 data-i18n="countTitle">区间工作日数</h3>
         <form id="countForm">
@@ -179,10 +189,13 @@
   <footer class="foot">
     <span data-i18n="source">数据源：</span>
     <a id="holidaySource" href="https://github.com/NateScarlet/holiday-cn" target="_blank" rel="noopener">NateScarlet/holiday-cn</a>
+    <span aria-hidden="true"> · </span>
+    <a href="https://github.com/advence-liz/cal" target="_blank" rel="noopener noreferrer">GitHub</a>
   </footer>
 
   <script src="vendor/lunar.js"></script>
   <script type="module" src="app.js"></script>
+  <script type="module" src="market.js"></script>
   <script src="sw-register.js"></script>
 </body>
 </html>
