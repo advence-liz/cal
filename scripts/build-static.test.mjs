@@ -17,6 +17,7 @@ test('static output preserves the existing PWA without publishing backend code o
     assert.match(home, /href="market\.html"/);
     const marketAssets = ['market.html', 'market.js', 'market-data.js', 'market.css', 'watchlist.js'];
     assert.ok((await stat(join(dest, 'account-config.json'))).isFile());
+    assert.deepEqual(JSON.parse(await readFile(join(dest, 'account-config.json'), 'utf8')), { origin: 'https://moyu-calendar-mcp.onrender.com' });
     for (const path of marketAssets) assert.ok((await stat(join(dest, path))).isFile(), path);
     const shellSource = await readFile(join(dest, 'service-worker.js'), 'utf8');
     for (const path of marketAssets) assert.ok(shellSource.includes(`'./${path}'`), path);
