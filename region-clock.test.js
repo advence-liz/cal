@@ -24,5 +24,32 @@ export async function runTests() {
     eq(regionClock('JP', instant), { time: '01:00', offset: 'UTC+9' });
     eq(regionClock('GB', new Date('2026-07-01T12:00:00Z')), { time: '13:00', offset: 'UTC+1' });
   });
+  await checkAsync('多时区偏好兼容旧选择，过滤无效项并保留顺序', async () => {
+    const { clockPreferences, clockZonesFor } = await import('./region-clock.js');
+    eq(clockPreferences('US_WEST'), ['US_WEST']);
+    eq(clockPreferences('auto'), ['auto']);
+    eq(clockPreferences('[{"toString":null},null,"US"]'), ['US']);
+    eq(clockPreferences('["auto","US","IN","US","invalid"]'), ['auto', 'US', 'IN']);
+    for (const value of [null, '', '[]', '{}', 'null', '[null,"invalid"]']) {
+      eq(clockPreferences(value), ['auto']);
+    }
+    eq(clockZonesFor('CN', ['auto', 'CN', 'US', 'IN']), ['CN', 'US', 'IN']);
+    eq(clockZonesFor('JP', ['auto', 'CN', 'US']), ['JP', 'CN', 'US']);
+  });
+  await checkAsync('对比时钟保留各自日期、星期与半小时时差', async () => {
+    const { clockDetails } = await import('./region-clock.js');
+    const instant = new Date('2026-11-24T16:00:00Z');
+    eq(clockDetails('CN', instant), { date: '2026-11-25', weekday: 3, offsetMinutes: 480 });
+    eq(clockDetails('US', instant), { date: '2026-11-24', weekday: 2, offsetMinutes: -300 });
+    eq(clockDetails('IN', instant), { date: '2026-11-24', weekday: 2, offsetMinutes: 330 });
+    eq(clockDetails('IN', instant).offsetMinutes - clockDetails('CN', instant).offsetMinutes, -150);
+  });
+  await checkAsync('跨年和夏令时不会使用固定时差', async () => {
+    const { clockDetails } = await import('./region-clock.js');
+    eq(clockDetails('JP', new Date('2026-12-31T16:00:00Z')), { date: '2027-01-01', weekday: 5, offsetMinutes: 540 });
+    eq(clockDetails('US', new Date('2026-03-08T06:59:59Z')).offsetMinutes, -300);
+    eq(clockDetails('US', new Date('2026-03-08T07:00:00Z')).offsetMinutes, -240);
+    eq(clockDetails('GB', new Date('2026-07-01T12:00:00Z')).offsetMinutes, 60);
+  });
   return results;
 }

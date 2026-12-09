@@ -54,14 +54,17 @@
           </div>
         </details>
       </div>
-      <details class="region-picker clock-picker" id="clockPicker" hidden>
-        <summary class="region-clock" id="clockTrigger" aria-label="时钟时区">
-          <span id="regionClockCity"></span> <time id="regionClockTime"></time>
-          <span class="region-clock__offset" id="regionClockOffset"></span>
+    </div>
+    <div class="clock-strip" id="clockStrip" hidden>
+      <div class="region-clocks" id="regionClocks" role="group" aria-label="时区对比"></div>
+      <details class="region-picker clock-picker" id="clockPicker">
+        <summary id="clockTrigger" data-i18n-label="clockTitle" aria-label="时钟时区（可多选）">
+          <span data-i18n="clockEdit">时区</span>
           <svg class="region-chevron" viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>
         </summary>
-        <div class="region-menu clock-menu" role="group" aria-labelledby="clockMenuTitle">
-          <p id="clockMenuTitle" data-i18n="clockTitle">时钟时区</p>
+        <div class="region-menu clock-menu" role="group" aria-labelledby="clockMenuTitle" aria-describedby="clockMenuHint">
+          <p id="clockMenuTitle" data-i18n="clockTitle">时钟时区（可多选）</p>
+          <p id="clockMenuHint" data-i18n="clockHint">至少保留一个；时差以第一个时钟为基准。不影响假期地区。</p>
           <button type="button" data-zone="auto" data-i18n="clockAuto" aria-pressed="true">跟随假期地区</button>
           <div id="clockOptions"></div>
         </div>

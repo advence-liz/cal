@@ -4,6 +4,7 @@
 // for CI, not for running the app.
 import puppeteer from 'puppeteer';
 import { testMarket } from './test-market.mjs';
+import { testClocks } from './test-clocks.mjs';
 
 const PORT = process.env.TEST_PORT || 8080;
 const url = new URL(`http://localhost:${PORT}/tests.html`);
@@ -38,6 +39,13 @@ let allOk = true;
 for (const s of summaries) {
   console.log(s.ok ? '✓' : '✗', s.text);
   if (!s.ok) allOk = false;
+}
+
+try {
+  await testClocks(browser, url);
+} catch (err) {
+  console.error('✗ clock browser flow', err);
+  allOk = false;
 }
 
 try {
