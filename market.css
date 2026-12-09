@@ -24,6 +24,10 @@
 .market-overview__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
 .market-overview__filters { display: flex; gap: .3rem; }
 .account-topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.account-topbar:not(.market-topbar) { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: .35rem; }
+.account-topbar > .clock-strip { grid-column: 1 / -1; grid-row: 2; }
+.account-topbar > .topbar-right { grid-column: 2; grid-row: 1; }
+.account-topbar > .account-header { grid-column: 3; grid-row: 1; }
 .account-topbar > .topbar-right, .account-topbar > .topbar-links { justify-self: end; }
 .account-topbar > .topbar-right { min-width: 0; flex-wrap: wrap; }
 .topbar-links { display: flex; align-items: center; gap: .6rem; }
@@ -46,7 +50,7 @@
 .account-menu__actions button { padding: .5rem .65rem; text-align: start; border-radius: 6px; }
 @media (max-width: 1100px) {
   .account-topbar:not(.market-topbar) { grid-template-columns: minmax(0, 1fr) auto; }
-  .account-topbar > .topbar-right { grid-column: 1 / -1; grid-row: 2; justify-self: start; flex-wrap: wrap; }
+  .account-topbar > .topbar-right { grid-column: 1 / -1; grid-row: 3; justify-self: start; flex-wrap: wrap; }
   .account-topbar:not(.market-topbar) > .account-header { grid-column: 2; grid-row: 1; }
   .account-topbar .topbar-brand { min-width: 0; }
   .account-topbar .topbar-brand-row { flex-wrap: wrap; gap: .25rem .85rem; }

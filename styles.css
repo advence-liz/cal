@@ -359,21 +359,43 @@ body {
 #regionLabel { min-width: 0; }
 #regionLabel { overflow: hidden; text-overflow: ellipsis; }
 .region-picker summary svg { flex: none; }
-.clock-picker { margin-inline-start: 1.7rem; }
-.region-picker .region-clock {
-  min-height: 1.5rem;
-  padding: 0.12rem 0.3rem;
-  border-color: transparent;
+.clock-strip {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.35rem 0.65rem;
+  margin-inline-start: 1.7rem;
+  max-width: calc(100% - 1.7rem);
   color: var(--muted);
   font-size: 0.75rem;
-  line-height: 1.25;
+  line-height: 1.5;
 }
+.clock-strip[hidden] { display: none; }
+.region-clocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  max-width: 100%;
+}
+.region-clock { min-width: 0; max-width: 100%; }
+.region-clock__main { display: flex; align-items: baseline; gap: 0.4rem; white-space: nowrap; }
 .region-clock time {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: var(--text);
 }
-.region-clock__offset { margin-inline-start: 0.3rem; white-space: nowrap; }
+.region-clock__detail { display: none; }
+.clock-strip--multiple .region-clock__detail { display: block; }
+.clock-strip .clock-picker { position: static; }
+.clock-picker #clockTrigger {
+  min-height: 1.5rem;
+  padding: 0.05rem 0.35rem;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.clock-picker .clock-menu { width: min(17rem, calc(100vw - 4rem)); }
 .region-picker { position: relative; }
 .region-picker summary {
   display: flex;
@@ -455,7 +477,6 @@ body {
 
 @media (max-width: 480px) {
   .region-picker { position: static; }
-  .region-picker.clock-picker { position: relative; }
 }
 
 .almanac-shelf { margin-top: 0.5rem; }

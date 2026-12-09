@@ -22,6 +22,38 @@ export function clockZoneFor(region, preference) {
   return Object.hasOwn(CLOCK_ZONES, region) ? region : 'CN';
 }
 
+export function clockPreferences(value) {
+  let preferences;
+  try { preferences = JSON.parse(value); } catch { preferences = [value]; }
+  const zones = Array.isArray(preferences) ? [...new Set(preferences.filter(zone =>
+    typeof zone === 'string' && (zone === AUTO_CLOCK_ZONE || Object.hasOwn(CLOCK_ZONES, zone))
+  ))] : [];
+  return zones.length ? zones : [AUTO_CLOCK_ZONE];
+}
+
+export function clockZonesFor(region, preferences) {
+  return [...new Set(preferences.map(zone => clockZoneFor(region, zone)))];
+}
+
+const detailFormatters = new Map();
+export function clockDetails(region, instant = new Date()) {
+  if (!detailFormatters.has(region)) {
+    detailFormatters.set(region, new Intl.DateTimeFormat('en-CA', {
+      timeZone: CLOCK_ZONES[region].timeZone,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }));
+  }
+  const parts = Object.fromEntries(detailFormatters.get(region).formatToParts(instant).map(({ type, value }) => [type, value]));
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  const wallTime = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
+  return {
+    date,
+    weekday: new Date(`${date}T00:00:00Z`).getUTCDay(),
+    offsetMinutes: wallTime / 60000 - Math.floor(instant.getTime() / 60000),
+  };
+}
+
 const formatters = new Map();
 export function regionClock(region, instant = new Date()) {
   if (!formatters.has(region)) {

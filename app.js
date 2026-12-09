@@ -17,7 +17,7 @@ import {
 } from './workday.js';
 import { renderMonth, monthTitle, describeDay, describeDayText, describeDayFacts, findNextSuitableDate, ACTIVITIES } from './calendar.js';
 import { ACTIVITY_TERM_INFO } from './almanac-info.js';
-import { AUTO_CLOCK_ZONE, CLOCK_ZONES, clockZoneFor, regionClock } from './region-clock.js';
+import { AUTO_CLOCK_ZONE, CLOCK_ZONES, clockPreferences, clockZonesFor, clockDetails, regionClock } from './region-clock.js';
 import { LANGUAGE_KEY, activityName, dateLabel, daysLabel, english, getLanguage, holidayLabel, setLanguage, t, translateStatic } from './i18n.js';
 import { coveredDays, DEFAULT_HORIZON_DAYS, suggestHolidayOpportunities, yearsInRange, groupDateRanges } from './bridge-plan.js';
 
@@ -54,7 +54,7 @@ const REGION_KEY = 'cal:holiday-region';
 const CLOCK_ZONE_KEY = 'cal:clock-zone';
 const state = {
   region: DEFAULT_REGION,
-  clockZone: AUTO_CLOCK_ZONE,
+  clockZones: [AUTO_CLOCK_ZONE],
   regionVersion: 0,
   monthRequest: 0,
   year: 0,
@@ -801,29 +801,53 @@ function bindHashChange() {
 }
 
 function renderRegionClock() {
-  const clock = $('clockPicker');
-  const zone = clockZoneFor(state.region, state.clockZone);
-  let value;
+  const clock = $('clockStrip');
+  const instant = new Date();
+  const zones = clockZonesFor(state.region, state.clockZones);
+  let readings;
   try {
-    value = regionClock(zone);
+    readings = zones.map(zone => ({ zone, ...regionClock(zone, instant), ...clockDetails(zone, instant) }));
   } catch {
-    // Older WebViews may lack offset formatting. Keep the calendar usable.
     clock.hidden = true;
     return;
   }
-  const city = t(...CLOCK_ZONES[zone].city);
-  $('regionClockCity').textContent = city;
-  const time = $('regionClockTime');
-  time.textContent = value.time;
-  time.dateTime = value.time;
-  $('regionClockOffset').textContent = value.offset;
-  $('clockTrigger').setAttribute('aria-label', t(`时钟时区：${city} ${value.time} ${value.offset}`, `Clock time zone: ${city} ${value.time} ${value.offset}`));
+  const baseCity = t(...CLOCK_ZONES[zones[0]].city);
+  const weekdays = english() ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : WEEKDAY_CN.map(day => `周${day}`);
+  const items = readings.map((reading, index) => {
+    const item = document.createElement('span');
+    item.className = 'region-clock';
+    item.dataset.clockZone = reading.zone;
+    const main = document.createElement('span');
+    main.className = 'region-clock__main';
+    const city = document.createElement('span');
+    city.textContent = t(...CLOCK_ZONES[reading.zone].city);
+    const time = document.createElement('time');
+    time.textContent = reading.time;
+    time.dateTime = instant.toISOString();
+    const offset = document.createElement('span');
+    offset.textContent = reading.offset;
+    main.append(city, ' ', time, ' ', offset);
+    const detail = document.createElement('span');
+    detail.className = 'region-clock__detail';
+    const difference = (reading.offsetMinutes - readings[0].offsetMinutes) / 60;
+    const hours = `${difference < 0 ? '−' : '+'}${Math.abs(difference)}`;
+    const comparison = index === 0
+      ? t('基准', 'Reference')
+      : t(`${hours} 小时`, `${hours} h`);
+    detail.textContent = `${reading.date} ${weekdays[reading.weekday]} · ${comparison}`;
+    item.append(main, detail);
+    item.title = `${main.textContent} ${detail.textContent} ${t(`相对${baseCity}`, `Compared with ${baseCity}`)}`;
+    return item;
+  });
+  $('regionClocks').replaceChildren(...items);
+  $('regionClocks').setAttribute('aria-label', t(`时区对比，以${baseCity}为基准`, `Time zone comparison, relative to ${baseCity}`));
+  clock.classList.toggle('clock-strip--multiple', readings.length > 1);
   clock.hidden = false;
 }
 
 function updateClockSelection() {
   for (const option of $('clockPicker').querySelectorAll('[data-zone]')) {
-    option.setAttribute('aria-pressed', String(option.dataset.zone === state.clockZone));
+    option.setAttribute('aria-pressed', String(state.clockZones.includes(option.dataset.zone)));
   }
 }
 
@@ -842,11 +866,13 @@ function renderClockOptions() {
 function bindRegionClock() {
   bindHeaderPicker('clockPicker', 'clockTrigger', 'zone', (zone) => {
     if (zone !== AUTO_CLOCK_ZONE && !Object.hasOwn(CLOCK_ZONES, zone)) return;
-    state.clockZone = zone;
-    try { localStorage.setItem(CLOCK_ZONE_KEY, zone); } catch { /* optional preference */ }
+    const selected = state.clockZones.includes(zone);
+    if (selected && state.clockZones.length === 1) return;
+    state.clockZones = selected ? state.clockZones.filter(value => value !== zone) : [...state.clockZones, zone];
+    try { localStorage.setItem(CLOCK_ZONE_KEY, JSON.stringify(state.clockZones)); } catch { /* optional preference */ }
     updateClockSelection();
     renderRegionClock();
-  });
+  }, false);
   function tick() {
     if (!document.hidden) renderRegionClock();
     setTimeout(tick, 60000 - Date.now() % 60000);
@@ -893,7 +919,7 @@ function updateRegionChrome() {
   renderRegionClock();
 }
 
-function bindHeaderPicker(pickerId, triggerId, key, select) {
+function bindHeaderPicker(pickerId, triggerId, key, select, closeOnSelect = true) {
   const picker = $(pickerId);
   const trigger = $(triggerId);
   const closeAndFocus = () => {
@@ -914,7 +940,7 @@ function bindHeaderPicker(pickerId, triggerId, key, select) {
   picker.addEventListener('click', (event) => {
     const option = event.target.closest(`button[data-${key}]`);
     if (!option) return;
-    closeAndFocus();
+    if (closeOnSelect) closeAndFocus();
     select(option.dataset[key]);
   });
 }
@@ -983,8 +1009,7 @@ async function init() {
     setLanguage(localStorage.getItem(LANGUAGE_KEY));
     const saved = localStorage.getItem(REGION_KEY);
     if (Object.hasOwn(REGIONS, saved)) state.region = saved;
-    const savedZone = localStorage.getItem(CLOCK_ZONE_KEY);
-    if (Object.hasOwn(CLOCK_ZONES, savedZone)) state.clockZone = savedZone;
+    state.clockZones = clockPreferences(localStorage.getItem(CLOCK_ZONE_KEY));
   } catch { /* use the default region and language */ }
   const today = todayStr();
   state.today = today;
