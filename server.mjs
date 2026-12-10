@@ -4,8 +4,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Pool } from 'pg';
 import { createAccountApp } from './account/app.mjs';
 import { createMcpHandler } from './mcp/server.mjs';
+import { fetchSuggestions } from './market-data.js';
 
-export async function createApp({ accountApp, staticDir = fileURLToPath(new URL('./dist/', import.meta.url)), production = false } = {}) {
+export async function createApp({ accountApp, staticDir = fileURLToPath(new URL('./dist/', import.meta.url)), production = false, search = fetchSuggestions } = {}) {
   const app = express();
   const mcp = await createMcpHandler();
   app.disable('x-powered-by');
@@ -18,6 +19,30 @@ export async function createApp({ accountApp, staticDir = fileURLToPath(new URL(
   });
   app.all('/mcp', (req, res) => mcp(req, res));
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+  const searchCache = new Map();
+  let searching = 0, searchWindow = 0, searchCount = 0;
+  app.all('/api/market/search', async (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'no-store');
+    if (req.method !== 'GET') return res.status(405).json({error:'method'});
+    const query = req.query.q;
+    if (Object.keys(req.query).length !== 1 || typeof query !== 'string' || !/^[\p{L}\p{N} .&-]{2,40}$/u.test(query) || query.trim().length < 2) return res.status(400).json({error:'invalid_input'});
+    const key = query.trim().toLowerCase(), now = Date.now(), cached = searchCache.get(key);
+    if (cached && now - cached.at < 60000) return res.json({items:cached.items});
+    if (now - searchWindow >= 60000) { searchWindow = now; searchCount = 0; }
+    if (searching >= 2 || searchCount >= 60) return res.status(429).json({error:'busy'});
+    searching++; searchCount++;
+    const controller = new AbortController();
+    res.on('close', () => controller.abort());
+    try {
+      const items = (await search(query.trim(), {signal:AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])})).map(({id,name})=>({id,name}));
+      if (controller.signal.aborted) return;
+      if (searchCache.size >= 64) searchCache.delete(searchCache.keys().next().value);
+      searchCache.set(key,{at:Date.now(),items});
+      res.json({items});
+    } catch { if (!controller.signal.aborted) res.status(503).json({error:'unavailable'}); }
+    finally { searching--; }
+  });
   if (accountApp) app.use(accountApp);
   else {
     app.get('/account-config.json', (_req, res) => res.set('Cache-Control', 'no-store').json({ origin: null }));

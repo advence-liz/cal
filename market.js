@@ -1,6 +1,7 @@
 import { LANGUAGE_KEY, setLanguage, getLanguage, t } from './i18n.js';
-import { INSTRUMENTS, fetchQuotes, fetchHistory, convertGold } from './market-data.js';
+import { INSTRUMENTS, fetchQuotes, fetchHistory, convertGold, instrumentFor, validInstrumentIds, MAX_FAVORITES, quoteAgeDays } from './market-data.js';
 import { createWatchlist } from './watchlist.js';
+import { setupDiscovery } from './market-discovery.js';
 
 const root = document.documentElement;
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
@@ -13,7 +14,8 @@ const currentPublication = quote => quote?.asOf === new Date(Date.now()).toISOSt
 // refreshes; bounded requests, abort on hide/navigation, no persisted fake quotes.
 function createFeed(render, instruments = INSTRUMENTS, afterRefresh = () => {}) {
   const state = { quotes: new Map(), missing: new Set(), loading: false, received: 0 };
-  let running = false, timer, controller, expiryTimer;
+  let running = false, timer, controller, expiryTimer, pending = false;
+  const selection = () => typeof instruments === 'function' ? instruments() : instruments;
   function paint() {
     clearTimeout(expiryTimer);
     const exchange = state.quotes.get('usd-cnh');
@@ -21,23 +23,28 @@ function createFeed(render, instruments = INSTRUMENTS, afterRefresh = () => {}) 
     render(state);
   }
   async function refresh() {
-    if (!running || document.hidden || state.loading) return;
+    if (!running || document.hidden) return;
+    if (state.loading) { pending = true; return; }
     if (!navigator.onLine) { paint(); return; }
+    pending = false;
+    const requested = selection();
     clearTimeout(timer);
     controller = new AbortController();
     const signal = controller.signal;
     state.loading = true;
     paint();
     try {
-      const result = await fetchQuotes({ signal, instruments });
+      const result = await fetchQuotes({ signal, instruments: requested });
       if (signal.aborted) return;
-      state.missing = new Set(instruments.filter(i => !result.quotes.has(i.id)).map(i => i.id));
-      for (const [id, q] of result.quotes) state.quotes.set(id, q);
+      state.missing = new Set(requested.filter(i => !result.quotes.has(i.id)).map(i => i.id));
+      const retained = new Set(selection().map(instrument => instrument.id));
+      for (const id of state.quotes.keys()) if (!retained.has(id)) state.quotes.delete(id);
+      for (const [id, q] of result.quotes) if (retained.has(id)) state.quotes.set(id, q);
       state.received = Date.now();
     } finally {
       state.loading = false;
       if (!signal.aborted) { paint(); afterRefresh(); }
-      if (running && !document.hidden) timer = setTimeout(refresh, signal.aborted ? 0 : 60000);
+      if (running && !document.hidden) timer = setTimeout(refresh, signal.aborted || pending ? 0 : 60000);
     }
   }
   function start() {
@@ -48,7 +55,7 @@ function createFeed(render, instruments = INSTRUMENTS, afterRefresh = () => {}) 
   }
   function stop() { running = false; clearTimeout(timer); clearTimeout(expiryTimer); controller?.abort(); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); clearTimeout(expiryTimer); controller?.abort(); } else if (running) start(); });
-  window.addEventListener('offline', () => { controller?.abort(); state.missing = new Set(INSTRUMENTS.map(i => i.id)); paint(); });
+  window.addEventListener('offline', () => { controller?.abort(); state.missing = new Set(selection().map(i => i.id)); paint(); });
   window.addEventListener('online', () => { if (running) void refresh(); });
   window.addEventListener('pagehide', stop);
   window.addEventListener('pageshow', event => { if (event.persisted) start(); });
@@ -58,9 +65,11 @@ function quoteStatus(state, id) {
   if (!navigator.onLine) return state.quotes.has(id) ? t('离线 · 保留上次报价', 'Offline · Last quote') : t('离线 · 暂无报价', 'Offline · No quote');
   if (state.missing.has(id)) return state.quotes.has(id) ? t('更新失败 · 保留上次报价', 'Update failed · Last quote') : t('报价暂不可用', 'Quote unavailable');
   if (!state.quotes.has(id)) return t('加载中…', 'Loading…');
-  const instrument = INSTRUMENTS.find(i => i.id === id);
+  const instrument = instrumentFor(id);
   if (instrument?.daily) return currentPublication(state.quotes.get(id)) ? t('日频参考 · 非实时汇率', 'Daily reference · Not live FX') : t('参考数据已过期 · 保留上次报价', 'Reference expired · Last quote');
-  return instrument?.kind === 'yield' ? t('日频参考', 'Daily reference') : t('可能延迟', 'May be delayed');
+  const label = instrument?.kind === 'yield' ? t('日频参考', 'Daily reference') : t('可能延迟', 'May be delayed');
+  const days = quoteAgeDays(instrument,state.quotes.get(id));
+  return days >= 3 ? `${label} · ${t(`源日期距今 ${days} 天（可能休市）`,`Source date ${days} days ago (market may be closed)`)}` : label;
 }
 function dailyChange(instrument, q) {
   const value = instrument.kind === 'yield' ? q?.changeBp : q?.changePercent;
@@ -105,6 +114,7 @@ function renderHistory(container, points, instrument) {
   const heading = make('h3', '', t('最近 60 个交易日日线走势', 'Last 60 trading-day prices'));
   container.append(heading);
   if (points.length < 2) { container.append(make('p', 'hint', t('历史数据暂不可用', 'History unavailable'))); return; }
+  if (instrument.kind === 'security') container.append(make('p','hint',t('未复权日线，不含分红再投；拆股、分红等可能产生价格跳变。','Unadjusted daily prices; excludes reinvested dividends. Splits and distributions may cause price jumps.')));
   const values = points.map(p => p.close), min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -147,7 +157,8 @@ function renderHistory(container, points, instrument) {
 function setupAccountHeader(onChange = () => {}) {
   const model = createWatchlist({ origin: location.origin, onChange: () => { render(); onChange(); } });
   const incoming = new URLSearchParams(location.search).get('import');
-  let imported = incoming !== null && incoming.length <= 512 ? [...new Set(incoming.split(',').filter(id => INSTRUMENTS.some(instrument => instrument.id === id)))] : null;
+  const handedOff = incoming ? incoming.split(',') : [];
+  let imported = incoming !== null && incoming.length <= 2048 && validInstrumentIds(handedOff) ? [...new Set(handedOff)] : null;
   const login = document.querySelector('#market-account-login');
   const sync = document.querySelector('#market-account-sync');
   const importButton = document.querySelector('#market-account-import');
@@ -209,7 +220,7 @@ function setupAccountHeader(onChange = () => {}) {
     importButton.textContent = imported ? t('导入原站点自选', 'Import favorites from the original site') : t('导入本机自选', 'Import this browser’s favorites');
     logout.textContent = t('退出登录', 'Sign out');
     accountNote.textContent = model.user ? t('自选仅同步品种；账号与会话单独保存。退出后恢复本机自选，不自动覆盖或合并。', 'Only favorite IDs are synced; account and session records are stored separately. Signing out restores guest favorites; imports are explicit.') : remote ? t('登录将在独立的云同步站点完成；当前本机自选可随跳转带入，登录后再确认导入。', 'Sign-in opens the separate cloud-sync site. You can confirm importing these guest favorites after signing in.') : t('无需登录也能使用；账户服务未配置或不可用时，本机自选不受影响。', 'Guest mode works without sign-in, even when the account service is unconfigured or unavailable.');
-    accountStatus.textContent = !navigator.onLine ? model.user ? t('离线 · 云端自选只读，联网后重新同步', 'Offline · Cloud favorites are read-only until reconnected') : t('离线 · 使用本机自选', 'Offline · Using guest favorites') : model.busy ? t('正在连接或同步…', 'Connecting or syncing…') : model.status === 'error' ? model.user ? t('同步失败 · 未确认保存，请重试', 'Sync failed · Save unconfirmed; retry') : t('账户连接失败 · 本机自选仍可使用', 'Account unavailable · Guest favorites still work') : model.status === 'expired' ? t('登录已过期 · 已恢复本机自选，请重新登录', 'Session expired · Guest favorites restored; sign in again') : model.user ? `${model.user.name} · ${t('自选已同步', 'Favorites synced')}` : model.accountOrigin ? t('未登录 · 使用本机自选', 'Signed out · Using guest favorites') : t('本机自选 · 云同步尚未配置', 'Guest favorites · Cloud sync is not configured');
+    accountStatus.textContent = !navigator.onLine ? model.user ? t('离线 · 云端自选只读，联网后重新同步', 'Offline · Cloud favorites are read-only until reconnected') : t('离线 · 使用本机自选', 'Offline · Using guest favorites') : model.busy ? t('正在连接或同步…', 'Connecting or syncing…') : model.status === 'limit' ? t(`最多 ${MAX_FAVORITES} 项，请先移除再导入或添加。`, `Limit of ${MAX_FAVORITES} favorites. Remove some before importing or adding.`) : model.status === 'error' ? model.user ? t('同步失败 · 未确认保存，请重试', 'Sync failed · Save unconfirmed; retry') : t('账户连接失败 · 本机自选仍可使用', 'Account unavailable · Guest favorites still work') : model.status === 'expired' ? t('登录已过期 · 已恢复本机自选，请重新登录', 'Session expired · Guest favorites restored; sign in again') : model.user ? `${model.user.name} · ${t('自选已同步', 'Favorites synced')}` : model.accountOrigin ? t('未登录 · 使用本机自选', 'Signed out · Using guest favorites') : t('本机自选 · 云同步尚未配置', 'Guest favorites · Cloud sync is not configured');
     if (new URLSearchParams(location.search).get('login') === 'error' && !model.user) accountStatus.textContent = t('GitHub 登录未完成，请重试；本机自选不受影响。', 'GitHub sign-in did not complete. Retry; guest favorites are unchanged.');
     if (signedOut && !menu.hidden) close(host.contains(document.activeElement));
   }
@@ -247,13 +258,13 @@ function setupAccountHeader(onChange = () => {}) {
   return model;
 }
 
-function setupOverview() {
+function setupOverview(model, instruments) {
   let showAll = false, latestState;
-  const model = setupAccountHeader(() => { if (latestState) render(latestState); });
   const body = document.querySelector('#market-overview-rows');
   const favoriteFilter = document.querySelector('#market-filter-favorites');
   const allFilter = document.querySelector('#market-filter-all');
-  const rows = INSTRUMENTS.map(instrument => {
+  const rows = new Map();
+  function addRow(instrument) {
     const row = make('tr'); row.dataset.instrument = instrument.id;
     const heading = make('th'); heading.scope = 'row';
     const link = make('a'); link.href = `#${instrument.id}`;
@@ -267,15 +278,19 @@ function setupOverview() {
     const favoriteCell = make('td'), button = make('button'); button.type = 'button'; button.dataset.favoriteId = instrument.id;
     button.addEventListener('click', async () => {
       await model.toggle(instrument.id);
-      if (row.hidden) favoriteFilter.focus();
+      if (row.hidden || !row.isConnected) favoriteFilter.focus();
     });
     favoriteCell.append(button); row.append(heading, quoteCell, dailyCell, favoriteCell); body.append(row);
-    return { instrument, row, link, timestamp, value, unit, change, status, button };
-  });
+    rows.set(instrument.id, { row, link, timestamp, value, unit, change, status, button });
+  }
   function render(state) {
     latestState = state;
-    const favorites = new Set(model.ids);
-    for (const { instrument, row, link, timestamp, value, unit, change, status, button } of rows) {
+    const favorites = new Set(model.ids), selection = instruments();
+    const ids = new Set(selection.map(instrument => instrument.id));
+    for (const [id, elements] of rows) if (!ids.has(id)) { elements.row.remove(); rows.delete(id); }
+    for (const instrument of selection) {
+      if (!rows.has(instrument.id)) addRow(instrument);
+      const {row,link,timestamp,value,unit,change,status,button} = rows.get(instrument.id);
       const q = state.quotes.get(instrument.id), selected = favorites.has(instrument.id);
       row.hidden = !showAll && !selected;
       link.textContent = t(...instrument.name);
@@ -284,11 +299,12 @@ function setupOverview() {
       unit.textContent = t(...instrument.unit);
       change.textContent = dailyChange(instrument, q);
       status.textContent = quoteStatus(state, instrument.id);
-      button.disabled = Boolean(model.user && (!model.ready || model.busy || !navigator.onLine));
+      button.disabled = Boolean(model.user && (!model.ready || model.busy || !navigator.onLine)) || (!selected && instrument.kind === 'security' && (!q || !navigator.onLine));
       button.textContent = selected ? t('已选', 'Saved') : t('添加', 'Add');
       button.setAttribute('aria-pressed', String(selected));
       button.setAttribute('aria-label', `${selected ? t('取消自选', 'Remove favorite') : t('加入自选', 'Add favorite')} · ${t(...instrument.name)}`);
     }
+    document.querySelector('#market-watchlist-status').textContent = model.status === 'limit' ? t(`最多 ${MAX_FAVORITES} 项，请先移除再添加或导入。`,`Limit of ${MAX_FAVORITES} favorites. Remove some before adding or importing.`) : model.status === 'error' && model.user ? t('保存未确认，请在账户菜单重试同步。','Save unconfirmed. Retry sync in the account menu.') : `${favorites.size} / ${MAX_FAVORITES} · ${model.user ? t('云端自选','Cloud favorites') : t('本机自选','Guest favorites')}`;
     favoriteFilter.setAttribute('aria-pressed', String(!showAll));
     allFilter.setAttribute('aria-pressed', String(showAll));
     document.querySelector('#market-overview-empty').hidden = showAll || favorites.size > 0 || Boolean(model.user && !model.ready);
@@ -338,12 +354,20 @@ function setupMarket(terminal) {
   const chart = document.querySelector('#market-chart');
   const fallback = document.querySelector('#market-source');
   const labels = [...document.querySelectorAll('[data-market-en]')].map(el => [el, [el.textContent, el.dataset.marketEn]]);
-  const renderOverview = setupOverview();
+  let feed, renderDiscovery = () => {}, favoriteIds;
+  const model = setupAccountHeader(() => {
+    if (!feed) return;
+    renderQuote(feed.state); renderDiscovery();
+    const ids = model.ids.join(',');
+    if (ids !== favoriteIds) { favoriteIds = ids; void feed.refresh(); }
+  });
+  const active = () => instrumentFor(location.hash.slice(1),feed?.state.quotes.get(location.hash.slice(1))) || INSTRUMENTS[1];
+  const selection = () => [...new Set([...INSTRUMENTS.map(instrument=>instrument.id),...model.ids,active().id])].map(id=>instrumentFor(id,feed?.state.quotes.get(id)));
+  const renderOverview = setupOverview(model,selection);
   const renderGold = setupGoldConverter();
   const links = new Map();
   const historyCache = new Map();
   let historyRequest, generation = 0;
-  const active = () => INSTRUMENTS.find(i => location.hash === `#${i.id}`) || INSTRUMENTS[1];
   for (const [index, name] of [['0', ['股指','Indices']], ['1',['商品','Commodities']], ['2',['外汇','FX']], ['3',['国债收益率','Treasury yields']]]) {
     const group = make('section'), heading = make('h3'), list = make('ul');
     labels.push([heading, name]);
@@ -354,10 +378,31 @@ function setupMarket(terminal) {
     }
     group.append(heading, list); nav.append(group);
   }
+  const securities = make('section'), securitiesHeading = make('h3'), securitiesList = make('ul');
+  securities.append(securitiesHeading,securitiesList); nav.append(securities);
+  labels.push([securitiesHeading,['证券与基金','Securities and funds']]);
+  function syncSecurities() {
+    const instruments = selection().filter(instrument=>instrument.kind==='security');
+    const ids = new Set(instruments.map(instrument=>instrument.id));
+    for (const [id,link] of links) if (instrumentFor(id)?.kind==='security' && !ids.has(id)) { link.closest('li').remove(); links.delete(id); historyCache.delete(id); }
+    for (const instrument of instruments) {
+      if (!links.has(instrument.id)) {
+        const row = make('li'), link = make('a'); link.href=`#${instrument.id}`;
+        link.addEventListener('click',()=>{if(location.hash===link.hash)document.querySelector('#market-active').focus();});
+        row.append(link); securitiesList.append(row); links.set(instrument.id,link);
+      }
+      links.get(instrument.id).textContent=t(...instrument.name);
+    }
+    securities.hidden = !instruments.length;
+  }
   function renderQuote(state) {
+    syncSecurities();
     renderOverview(state);
     renderGold(state);
     const instrument = active(), q = state.quotes.get(instrument.id);
+    document.querySelector('#market-active').textContent = t(...instrument.name);
+    document.querySelector('#market-symbol').textContent = instrument.code;
+    fallback.href = instrument.sourceUrl; fallback.textContent = `${t('来源','Source')}: ${t(...instrument.source)}`;
     document.querySelector('#market-price').textContent = q ? price(instrument, q.price) : '—';
     document.querySelector('#market-unit').textContent = t(...instrument.unit);
     if (instrument.kind === 'yield') {
@@ -371,7 +416,7 @@ function setupMarket(terminal) {
     document.querySelector('#market-quote-status').textContent = quoteStatus(state, instrument.id);
     document.querySelector('#market-refresh').disabled = state.loading || !navigator.onLine;
   }
-  const feed = createFeed(renderQuote, INSTRUMENTS, () => {
+  feed = createFeed(renderQuote, selection, () => {
     const instrument = active(), cached = historyCache.get(instrument.id);
     if (instrument.history && !historyRequest && (!cached || Date.now() - cached.at >= 300000)) void renderChart();
   });
@@ -381,6 +426,7 @@ function setupMarket(terminal) {
     historyRequest = null;
     chart.replaceChildren();
     if (instrument.history) {
+      if (instrument.kind === 'security' && !instrument.historyCode) { chart.append(make('p','hint',feed.state.missing.has(instrument.id) ? t('报价身份未验证，暂不加载历史；可刷新重试。','Quote identity unverified; history is paused. Refresh to retry.') : t('等待验证品种代码后加载历史…','Waiting for verified identity before loading history…'))); return; }
       const cached = historyCache.get(instrument.id);
       if (cached && Date.now() - cached.at < 300000) { renderHistory(chart, cached.points, instrument); return; }
       chart.append(make('p', 'hint', t('加载每日收盘数据…', 'Loading daily closes…')));
@@ -406,6 +452,7 @@ function setupMarket(terminal) {
   }
   function select() {
     const instrument = active();
+    syncSecurities();
     for (const [id, link] of links) { if (id === instrument.id) link.setAttribute('aria-current','true'); else link.removeAttribute('aria-current'); }
     document.querySelector('#market-active').textContent = t(...instrument.name);
     document.querySelector('#market-symbol').textContent = instrument.code;
@@ -419,7 +466,7 @@ function setupMarket(terminal) {
   }
   languageButton.addEventListener('click', () => { setLanguage(t('en','zh-CN')); try { localStorage.setItem(LANGUAGE_KEY,getLanguage()); } catch { /* optional */ } renderLanguage(); });
   document.querySelector('#market-refresh').addEventListener('click', () => { void feed.refresh(); historyCache.delete(active().id); void renderChart(); });
-  window.addEventListener('hashchange', () => { select(); document.querySelector('#market-active').focus(); });
+  window.addEventListener('hashchange', () => { select(); if (!feed.state.quotes.has(active().id)) void feed.refresh(); document.querySelector('#market-active').focus(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { generation++; historyRequest?.abort(); } else void renderChart(); });
   window.addEventListener('offline', () => { generation++; historyRequest?.abort(); chart.replaceChildren(make('p','hint',t('离线，走势暂不可用','Offline; history unavailable'))); });
   window.addEventListener('online', () => { void renderChart(); });
@@ -430,6 +477,15 @@ function setupMarket(terminal) {
     resizeTimer = setTimeout(() => { const instrument = active(), cached = historyCache.get(instrument.id); if (instrument.history && cached) renderHistory(chart, cached.points, instrument); }, 100);
   });
   darkScheme.addEventListener('change', () => { if (active().chartSymbol) void renderChart(); });
+  renderDiscovery = setupDiscovery(model,(instrument,quote,choose)=>{
+    const existing = feed.state.quotes.get(instrument.id);
+    if (quote && (!existing || quote.asOf >= existing.asOf)) { feed.state.quotes.set(instrument.id,quote); feed.state.missing.delete(instrument.id); }
+    if (choose) {
+      if (location.hash === `#${instrument.id}`) select();
+      else location.hash=instrument.id;
+      document.querySelector('#market-active').focus();
+    }
+  });
   renderLanguage(); feed.start();
 }
 

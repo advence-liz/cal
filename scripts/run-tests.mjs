@@ -5,6 +5,7 @@
 import puppeteer from 'puppeteer';
 import { testMarket } from './test-market.mjs';
 import { testClocks } from './test-clocks.mjs';
+import { testDiscovery } from './test-discovery.mjs';
 
 const PORT = process.env.TEST_PORT || 8080;
 const url = new URL(`http://localhost:${PORT}/tests.html`);
@@ -45,6 +46,13 @@ try {
   await testClocks(browser, url);
 } catch (err) {
   console.error('✗ clock browser flow', err);
+  allOk = false;
+}
+
+try {
+  await testDiscovery(browser, url);
+} catch (err) {
+  console.error('✗ discovery browser flow', err);
   allOk = false;
 }
 

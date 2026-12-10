@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, fetchHistory, fetchQuotes, convertGold, parseTreasuryYields } from '../market-data.js';
+import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, fetchHistory, fetchQuotes, convertGold, parseTreasuryYields, instrumentFor, validInstrumentIds, parseSuggestions, exactInstruments, MAX_FAVORITES, quoteAgeDays, fetchSuggestions } from '../market-data.js';
 
 function indexRow(code, last = '24026.10', previous = '23826.04') {
   const f = Array(34).fill('0');
@@ -220,6 +220,75 @@ test('quote fetches are capped at two concurrent requests and isolate a failed t
   assert.equal(peak, 2);
   assert.equal(result.quotes.get('nasdaq').price, 24026.1);
   assert.equal(result.quotes.has('us-treasury-2y'), false);
+});
+
+test('dynamic IDs are canonical and bounded while all original IDs remain valid', () => {
+  for (const id of ['sh600519', 'sz000001', 'sz159915', 'hk00700', 'hk02800', 'usAAPL', 'usQQQ']) assert.equal(instrumentFor(id).id, id);
+  for (const id of ['unknown', 'usaapl', 'usAAPL.OQ', 'usAAPL,usQQQ', 'sh000002', 'hk80700', 'https://example.test', '__proto__', {}, null]) assert.equal(instrumentFor(id), null);
+  assert.equal(validInstrumentIds(INSTRUMENTS.map(i => i.id)), true);
+  assert.equal(validInstrumentIds(['gold', 'usAAPL']), true);
+  assert.equal(validInstrumentIds(Array(MAX_FAVORITES + 1).fill('gold')), false);
+  assert.deepEqual(exactInstruments('aapl').map(i => i.id), ['usAAPL']);
+  assert.deepEqual(exactInstruments('usaapl').map(i => i.id), ['usAAPL']);
+  assert.deepEqual(exactInstruments('USA').map(i => i.id), ['usUSA']);
+  assert.deepEqual(exactInstruments('00700').map(i => i.id), ['hk00700']);
+  assert.deepEqual(exactInstruments('600519').map(i => i.id), ['sh600519']);
+  assert.deepEqual(exactInstruments('159915').map(i => i.id), ['sz159915']);
+  assert.deepEqual(exactInstruments('AAPL&url=evil'), []);
+});
+test('suggestions are decoded as data, deduplicated and restricted to supported markets', () => {
+  const suggestions = parseSuggestions('v_hint="us~aapl.oq~Apple~pg~GP^sh~600519~贵州茅台~gzmt~GP-A^hk~00700~腾讯控股~txkg~GP^us~qqq.oq~QQQ~qqq~GP^us~aapl.oq~Apple~pg~GP^hk~80700~腾讯R~r~GP^jj~000001~基金~jj~JJ^us~evil/../../~bad~b~GP";');
+  assert.deepEqual(suggestions.map(i => i.id), ['usAAPL', 'sh600519', 'hk00700', 'usQQQ']);
+  assert.deepEqual(parseSuggestions('v_hint="N";'), []);
+  assert.deepEqual(parseSuggestions('globalThis.suggestionExecuted=true;'), []);
+  assert.equal(globalThis.suggestionExecuted, undefined);
+  assert.equal(parseSuggestions('v_hint="us~aapl.oq~\\u82f9\\u679c~pg~GP"')[0].id,'usAAPL');
+});
+test('search transport distinguishes empty results from upstream failures without executing scripts', async () => {
+  assert.deepEqual(await fetchSuggestions('AAPL',{fetcher:async()=>new Response('v_hint="N"')}),[]);
+  await assert.rejects(()=>fetchSuggestions('AAPL',{fetcher:async()=>new Response('<html>unavailable</html>')}));
+});
+function securityRow(id, identity, currency, type, name = 'Verified name') {
+  const f = indexRow(identity).split('~');
+  f[1] = name;
+  if (id.startsWith('us')) { f[35] = currency; f[56] = type; }
+  else if (id.startsWith('hk')) { f[30] = '2026/12/09 16:08:43'; f[75] = currency; f[63] = type; }
+  else { f[82] = currency; f[61] = type; }
+  return row(id, f.join('~'));
+}
+test('dynamic quotes verify exact identity, currency and type before producing metadata', async () => {
+  const samples = [['usAAPL','AAPL.OQ','USD','GP'], ['usQQQ','QQQ.OQ','USD','GP-ETF'], ['sh600519','600519','CNY','GP-A'], ['sz159915','159915','CNY','ETF'], ['hk00700','00700','HKD','GP'], ['hk02800','02800','HKD','GP-FUND']];
+  const selection = samples.map(([id]) => instrumentFor(id));
+  const text = samples.map(values => securityRow(...values)).join('\n');
+  const quotes = parseTencent(text, selection);
+  assert.equal(quotes.size, samples.length);
+  assert.equal(instrumentFor('usQQQ', quotes.get('usQQQ')).securityType, 'ETF');
+  assert.equal(instrumentFor('usAAPL', quotes.get('usAAPL')).historyCode, 'usAAPL.OQ');
+  assert.deepEqual(instrumentFor('hk00700', quotes.get('hk00700')).unit, ['HKD', 'HKD']);
+  assert.equal(instrumentFor('hk00700', quotes.get('hk00700')).name[0], 'Verified name');
+  for (const values of [['usAAPL','QQQ.OQ','USD','GP'], ['usAAPL','AAPL.OQ','CNY','GP'], ['usAAPL','AAPL.OQ','USD','WARRANT'], ['hk00700','00700','CNY','GP'], ['sh600519','600519','CNY','WARRANT']]) {
+    assert.equal(parseTencent(securityRow(...values), [instrumentFor(values[0])]).size, 0);
+  }
+  const result = await fetchQuotes({instruments:selection, fetcher:async () => new Response(text)});
+  assert.equal(result.quotes.size, samples.length);
+  const calls = [];
+  await fetchHistory(instrumentFor('usAAPL', quotes.get('usAAPL')), {fetcher:async url => {
+    calls.push(String(url));
+    return Response.json({code:0,data:{'usAAPL.OQ':{day:[['2026-12-08','200','210']]}}});
+  }});
+  assert.equal(new URL(calls[0]).searchParams.get('param'), 'usAAPL.OQ,day,,,60,');
+  let requested = false;
+  assert.deepEqual(await fetchHistory(instrumentFor('usAAPL'), {fetcher:async () => {requested = true;}}), []);
+  assert.equal(requested, false, 'Unverified US history must not silently use an incorrect unsuffixed symbol');
+});
+
+test('source-date age uses the exchange calendar date rather than browser timezone or request time', () => {
+  const now = Date.parse('2026-12-10T00:30:00Z');
+  assert.equal(quoteAgeDays(instrumentFor('usAAPL'), {asOf:'2026-12-09 16:00:00'}, now), 0);
+  assert.equal(quoteAgeDays(instrumentFor('usAAPL'), {asOf:'2026-12-04 16:00:00'}, now), 5);
+  assert.equal(quoteAgeDays(instrumentFor('sh600519'), {asOf:'2026-12-09 15:00:00'}, now), 1);
+  assert.equal(quoteAgeDays(instrumentFor('usd-cnh'), {asOf:'2026-12-09'}, now), 1);
+  assert.equal(quoteAgeDays(instrumentFor('usAAPL'), null, now), null);
 });
 
 test('invalid data never creates invented points', () => {

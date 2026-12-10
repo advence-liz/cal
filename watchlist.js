@@ -1,9 +1,8 @@
-import { INSTRUMENTS } from './market-data.js';
+import { instrumentFor, validInstrumentIds, MAX_FAVORITES } from './market-data.js';
 
 const key = 'cal:market-favorites';
-const known = new Set(INSTRUMENTS.map(instrument => instrument.id));
-const clean = ids => [...new Set(ids.filter(id => known.has(id)))];
-const valid = ids => Array.isArray(ids) && ids.length <= known.size && ids.every(id => known.has(id));
+const clean = ids => [...new Set(ids.filter(id => instrumentFor(id)))].slice(0, MAX_FAVORITES);
+const valid = validInstrumentIds;
 
 function avatarURL(value) {
   try {
@@ -40,7 +39,7 @@ export function createWatchlist({ origin, storage, request = jsonRequest, onChan
     try { await task(); return true; }
     catch (error) {
       if (error.status === 401 || error.status === 409) { user = null; cloud = []; status = 'expired'; }
-      else status = 'error';
+      else status = error.status === 422 ? 'limit' : 'error';
       return false;
     } finally { busy = false; notify(); }
   }
@@ -70,9 +69,11 @@ export function createWatchlist({ origin, storage, request = jsonRequest, onChan
       });
     },
     async toggle(id) {
-      if (!known.has(id)) return false;
+      if (!instrumentFor(id)) return false;
+      if (!model.ids.includes(id) && model.ids.length >= MAX_FAVORITES) { status = 'limit'; notify(); return false; }
       if (!user) {
         guest = guest.includes(id) ? guest.filter(value => value !== id) : [...guest, id];
+        status = 'local';
         try { storage?.setItem(key, JSON.stringify(guest)); } catch { /* Guest changes still work in memory. */ }
         notify(); return true;
       }

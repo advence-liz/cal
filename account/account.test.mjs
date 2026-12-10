@@ -11,10 +11,14 @@ import { Pool } from 'pg';
 import { createAccountApp } from './app.mjs';
 import { createApp } from '../server.mjs';
 import { startTestDatabase } from './test-database.mjs';
+import { MAX_FAVORITES } from '../market-data.js';
+import { discoveryQuotes } from '../scripts/test-discovery.mjs';
 
 let pool, runtime, server, base, user, other, cookie, staticDir, database;
 const secret = 'local-test-session-signing-value-only';
 const avatarUrl = 'https://avatars.githubusercontent.com/u/123?v=4';
+const verifiedIds = [];
+const verifyInstruments = async ids => { verifiedIds.push(...ids); if (ids.includes('usFAKE')) throw Error('Provider cannot verify security'); };
 const request = (path, options = {}) => fetch(new URL(path, base), { ...options, headers: { 'x-cal-account': user?.id ?? '', ...options.headers } });
 const write = (path, body, session = cookie, origin = base) => request(path, {
   method: 'POST', headers: { origin, cookie: session, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -30,7 +34,7 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   staticDir = await mkdtemp(join(tmpdir(), 'cal-account-static-'));
   await buildStatic(staticDir);
-  runtime = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false, staticDir });
+  runtime = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false, staticDir, verifyInstruments });
   server.on('request', await createApp({ accountApp: runtime.app, staticDir }));
   const context = await runtime.auth.$context;
   user = await context.internalAdapter.createUser({ name: 'First test user', email: 'first@example.test', emailVerified: true, image: avatarUrl });
@@ -121,6 +125,52 @@ test('add/remove/import are idempotent, isolated by session, and do not overwrit
   assert.equal((await pool.query('SELECT count(*) FROM cal_favorites WHERE user_id = $1', [other.id])).rows[0].count, '0');
   const second = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false });
   assert.deepEqual(await second.store.read(user.id), ['nasdaq', 'shanghai', 'silver', 'sp500']);
+});
+
+test('dynamic securities are verified on addition, isolated, and removable during provider failure', async () => {
+  const previous = await runtime.store.read(user.id);
+  verifiedIds.length = 0;
+  try {
+    assert.equal((await write('/api/watchlist/item', {id:'usAAPL', selected:true})).status, 200);
+    assert.ok((await (await request('/api/watchlist', {headers:{cookie}})).json()).ids.includes('usAAPL'));
+    assert.ok(verifiedIds.includes('usAAPL'));
+    verifiedIds.length=0;
+    assert.equal((await write('/api/watchlist/item',{id:'usAAPL',selected:true})).status,200);
+    assert.deepEqual(verifiedIds,[],'Idempotent additions of saved IDs do not require the source to be available');
+    assert.equal((await write('/api/watchlist/item', {id:'usFAKE', selected:true})).status, 503);
+    assert.equal((await write('/api/watchlist/import', {ids:['hk00700','sh600519']})).status, 200);
+    const oauth = await write('/api/auth/sign-in/social', {provider:'github',callbackURL:`${base}/market.html?import=usAAPL,hk00700`}, '');
+    assert.equal(oauth.status, 200);
+    await pool.query('INSERT INTO cal_favorites(user_id,instrument_id) VALUES($1,$2)', [user.id,'usFAKE']);
+    verifiedIds.length = 0;
+    assert.equal((await write('/api/watchlist/item', {id:'usFAKE', selected:false})).status, 200);
+    assert.deepEqual(verifiedIds, [], 'Removing saved IDs never depends on provider availability');
+    for (const id of ['usaapl','usAAPL.OQ','hk80700','usAAPL,usQQQ','https://untrusted.test']) assert.equal((await write('/api/watchlist/item', {id,selected:true})).status,400);
+    assert.equal((await write('/api/watchlist/item', {id:'usAAPL',selected:true,name:'Fake name'})).status,400);
+    assert.equal((await pool.query('SELECT count(*) FROM cal_favorites WHERE user_id=$1 AND instrument_id=$2',[other.id,'usAAPL'])).rows[0].count,'0');
+  } finally {
+    await pool.query('DELETE FROM cal_favorites WHERE user_id=$1',[user.id]);
+    if (previous.length) await runtime.store.import(user.id, previous);
+  }
+});
+test('bounded watchlists enforce capacity transactionally across concurrent writers and imports', async () => {
+  const previous = await runtime.store.read(user.id);
+  try {
+    await pool.query('DELETE FROM cal_favorites WHERE user_id=$1',[user.id]);
+    const ids = Array.from({length:MAX_FAVORITES-1},(_,index)=>`sh${600000+index}`);
+    await runtime.store.import(user.id,ids);
+    const added = await Promise.all(['usAAPL','usQQQ'].map(id => write('/api/watchlist/item',{id,selected:true})));
+    assert.deepEqual(added.map(response=>response.status).sort(),[200,422]);
+    assert.equal((await runtime.store.read(user.id)).length,MAX_FAVORITES);
+    assert.equal((await write('/api/watchlist/import',{ids:['hk00700']})).status,422);
+    assert.equal((await write('/api/watchlist/item',{id:ids[0],selected:false})).status,200);
+    assert.equal((await write('/api/watchlist/import',{ids:['hk00700','hk00700']})).status,200);
+    assert.equal((await runtime.store.read(user.id)).length,MAX_FAVORITES);
+    assert.equal((await write('/api/watchlist/import',{ids:Array(MAX_FAVORITES+1).fill('gold')})).status,400);
+  } finally {
+    await pool.query('DELETE FROM cal_favorites WHERE user_id=$1',[user.id]);
+    if (previous.length) await runtime.store.import(user.id,previous);
+  }
 });
 
 test('sign-out never clears the cookie or reports success before database revocation succeeds', async () => {
@@ -516,6 +566,8 @@ test('browser sync persists across two devices, isolates guest storage and pause
       page.on('request', request => {
         const url = new URL(request.url());
         if (failImport && url.pathname === '/api/watchlist/import') { failImport = false; void request.abort(); }
+        else if (url.pathname === '/api/market/search') void request.respond({contentType:'application/json',body:JSON.stringify({items:[{id:'usAAPL'}]})});
+        else if (url.hostname === 'qt.gtimg.cn') void request.respond({contentType:'text/plain',headers:{'Access-Control-Allow-Origin':'*'},body:discoveryQuotes});
         else if (url.origin === base) void request.continue();
         else void request.abort();
       });
@@ -529,6 +581,15 @@ test('browser sync persists across two devices, isolates guest storage and pause
     await pages[1].click('#market-account-avatar');
     await pages[1].click('#market-account-sync');
     await pages[1].waitForFunction(() => document.querySelector('[data-favorite-id="gold"]')?.getAttribute('aria-pressed') === 'true');
+    await pages[0].type('#market-search','AAPL');
+    await pages[0].waitForSelector('[data-search-add="usAAPL"]:not(:disabled)');
+    await pages[0].click('[data-search-add="usAAPL"]');
+    await pages[0].waitForFunction(()=>document.querySelector('[data-favorite-id="usAAPL"]')?.getAttribute('aria-pressed')==='true');
+    await pages[1].click('#market-account-sync');
+    await pages[1].waitForFunction(()=>document.querySelector('[data-favorite-id="usAAPL"]')?.getAttribute('aria-pressed')==='true');
+    await pages[1].reload({waitUntil:'domcontentloaded'});
+    await pages[1].waitForFunction(()=>document.querySelector('[data-favorite-id="usAAPL"]')?.getAttribute('aria-pressed')==='true');
+    await pages[1].click('#market-account-avatar');
     assert.deepEqual(await pages[0].evaluate(() => JSON.parse(localStorage.getItem('cal:market-favorites'))), ['wti']);
     await pages[0].click('#market-account-avatar');
     await pages[0].click('#market-account-import');
@@ -555,6 +616,7 @@ test('browser sync persists across two devices, isolates guest storage and pause
     await pages[0].waitForFunction(() => !document.querySelector('#market-account-login').hidden);
     assert.equal(await pages[0].$eval('[data-favorite-id="wti"]', el => el.getAttribute('aria-pressed')), 'true');
     assert.equal(await pages[0].$eval('[data-favorite-id="gold"]', el => el.getAttribute('aria-pressed')), 'false');
+    assert.equal(await pages[0].$('[data-favorite-id="usAAPL"]'),null,'Signing out must not retain cloud-only security rows');
     await pages[1].click('#market-account-sync');
     await pages[1].waitForFunction(() => document.querySelector('#market-account-status')?.textContent.includes('已同步'));
     assert.equal(await pages[1].$eval('#market-account-login', el => el.hidden), true);
