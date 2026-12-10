@@ -3,16 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>摸鱼日历</title>
-  <meta name="description" content="法定节假日、调休、农历宜忌 + 拼假攻略。静态 PWA，零外部依赖。">
+  <title>摸鱼日历：法定节假日、调休补班、拼假与多时区时钟</title>
+  <meta name="description" content="查询中国大陆及海外已收录地区的法定节假日、调休补班，计算工作日、规划拼假、对比多时区时钟；还可查看市场行情、管理自选，通过 MCP 查日期或用 CLI 管理云端自选。">
+  <link rel="canonical" href="https://advence-liz.github.io/cal/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="摸鱼日历">
-  <meta property="og:description" content="法定节假日、调休、农历宜忌 + 拼假攻略。静态 PWA，零外部依赖。">
-  <meta property="og:image" content="icon-512.png">
+  <meta property="og:title" content="摸鱼日历：假期、拼假、时区与行情自选">
+  <meta property="og:description" content="查法定节假日和调休，算工作日与拼假，对比多时区；网页、只读 MCP 与独立授权 CLI 各司其职。">
+  <meta property="og:url" content="https://advence-liz.github.io/cal/">
+  <meta property="og:image" content="https://advence-liz.github.io/cal/icon-512.png">
+  <meta property="og:image:alt" content="摸鱼日历图标">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="摸鱼日历">
-  <meta name="twitter:description" content="法定节假日、调休、农历宜忌 + 拼假攻略，帮你摸得明明白白。">
-  <meta name="twitter:image" content="icon-512.png">
+  <meta name="twitter:title" content="摸鱼日历：假期、拼假、时区与行情自选">
+  <meta name="twitter:description" content="查法定节假日和调休，算工作日与拼假，对比多时区；支持行情自选、只读 MCP 和独立授权 CLI。">
+  <meta name="twitter:image" content="https://advence-liz.github.io/cal/icon-512.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "摸鱼日历",
+    "alternateName": "Moyu Calendar",
+    "url": "https://advence-liz.github.io/cal/",
+    "description": "法定节假日与调休查询、工作日计算、拼假规划、多时区时钟与行情自选。",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Web browser",
+    "inLanguage": ["zh-CN", "en"],
+    "isAccessibleForFree": true
+  }
+  </script>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self' https://cdn.jsdelivr.net https://qt.gtimg.cn; frame-src https://www.tradingview-widget.com; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self';">
   <meta name="theme-color" content="#fafafa">
   <meta name="color-scheme" content="light dark">

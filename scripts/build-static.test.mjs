@@ -61,6 +61,46 @@ test('static output preserves the existing PWA without publishing backend code o
   } finally { await rm(dest, { recursive: true }); }
 });
 
+test('public pages advertise canonical URLs and share metadata without indexing authorization', async () => {
+  const primary = 'https://advence-liz.github.io/cal/';
+  for (const [path, relative] of [['index.html', ''], ['guide.html', 'guide.html'], ['market.html', 'market.html']]) {
+    const html = await readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+    assert.ok(html.includes(`<link rel="canonical" href="${primary}${relative}">`), `${path}: primary canonical`);
+    assert.ok(html.includes(`<meta property="og:url" content="${primary}${relative}">`), `${path}: share URL`);
+    assert.ok(html.includes(`<meta property="og:image" content="${primary}icon-512.png">`), `${path}: absolute image`);
+    assert.match(html, /<meta property="og:title" content="[^"]+">/);
+    assert.match(html, /<meta property="og:description" content="[^"]+">/);
+    assert.match(html, /<meta name="twitter:card" content="summary">/);
+  }
+  const home = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const application = JSON.parse(home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(application['@type'], 'WebApplication');
+  assert.equal(application.url, primary);
+  assert.equal(application.aggregateRating, undefined);
+  const consent = await readFile(new URL('../cli.html', import.meta.url), 'utf8');
+  assert.match(consent, /<meta name="robots" content="noindex, nofollow">/);
+  const guide = await readFile(new URL('../guide.html', import.meta.url), 'utf8');
+  for (const id of ['markets', 'cli', 'faq']) assert.ok(guide.includes(`id="${id}"`), id);
+  assert.ok(guide.includes('node cli/bin.mjs login --read-only'));
+});
+
+test('crawler assets ship with only the three public canonical pages', async () => {
+  const dest = await mkdtemp(join(tmpdir(), 'moyu-crawlers-'));
+  try {
+    await buildStatic(dest);
+    const sitemap = await readFile(join(dest, 'sitemap.xml'), 'utf8');
+    assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]), [
+      'https://advence-liz.github.io/cal/',
+      'https://advence-liz.github.io/cal/guide.html',
+      'https://advence-liz.github.io/cal/market.html',
+    ]);
+    assert.doesNotMatch(sitemap, /cli\.html|api\/|\/mcp|lastmod/);
+    const robots = await readFile(join(dest, 'robots.txt'), 'utf8');
+    assert.ok(robots.includes('Sitemap: https://advence-liz.github.io/cal/sitemap.xml'));
+    assert.ok(robots.includes('Disallow: /api/'));
+  } finally { await rm(dest, { recursive: true }); }
+});
+
 test('account responses never enter the offline service-worker cache', async () => {
   const handlers = new Map();
   let cached = 0;

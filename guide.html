@@ -4,9 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="了解摸鱼日历的假期、调休和拼假工具，以及如何用 MCP 让 AI 查询假期和工作日。">
+  <meta name="description" content="摸鱼日历使用指南：查假期与调休、算工作日和拼假、搜索股票 ETF 自选，通过只读 MCP 接入 AI，或用独立授权 CLI 管理个人云端自选。">
+  <link rel="canonical" href="https://advence-liz.github.io/cal/guide.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="日历、行情、MCP 与 CLI 使用指南 · 摸鱼日历">
+  <meta property="og:description" content="从假期查询到行情自选：网页使用、公开只读 MCP 接入与独立终端授权入门。">
+  <meta property="og:url" content="https://advence-liz.github.io/cal/guide.html">
+  <meta property="og:image" content="https://advence-liz.github.io/cal/icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="日历、行情、MCP 与 CLI 使用指南 · 摸鱼日历">
+  <meta name="twitter:description" content="网页查假期、行情自选、AI 只读 MCP 和 CLI 独立授权的使用说明。">
+  <meta name="twitter:image" content="https://advence-liz.github.io/cal/icon-512.png">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'none';">
-  <title>使用指南 · 摸鱼日历</title>
+  <title>日历、行情、MCP 与 CLI 使用指南 · 摸鱼日历</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -18,10 +28,13 @@
   <main class="guide-page">
     <div class="guide-hero">
       <h1 data-en="Moyu Calendar guide">摸鱼日历使用指南</h1>
-      <p data-en="Check holidays, count workdays, and plan time off on the website, or let an AI client look up the same verified holiday data through MCP.">在网页上查假期、算工作日、找拼假方案，也可以让 AI 客户端通过 MCP 查询同一套已核对的假期数据。</p>
+      <p data-en="Plan holidays and compare time zones on the website, discover market instruments, use public calendar tools through MCP, or manage your own cloud watchlist with an independently authorized CLI.">在网页上安排假期、对比时区和发现行情；通过 MCP 查询公开日历数据，或用独立授权的 CLI 管理个人云端自选。</p>
       <nav class="guide-jumps" aria-label="指南目录" data-en-label="On this page">
-        <a href="#site" data-en="Use the website">用日历网站</a>
+        <a href="#site" data-en="Use the calendar">用日历网站</a>
+        <a href="#markets" data-en="Discover markets">搜索行情与自选</a>
         <a href="#mcp" data-en="Connect an AI client">接入 AI 客户端</a>
+        <a href="#cli" data-en="Use the CLI">使用 CLI</a>
+        <a href="#faq" data-en="Common questions">常见问题</a>
       </nav>
     </div>
 
@@ -35,9 +48,20 @@
       <p class="guide-note" data-en="After a successful online visit and cache setup, the website can reopen offline with cached content. It does not depend on the MCP server.">第一次联网打开并成功缓存后，日历可离线查看已缓存的页面和数据，不依赖 MCP 后端。</p>
     </section>
 
+    <section class="guide-section" id="markets">
+      <h2 data-en="Search a market instrument, then build your watchlist">先核对市场和品种，再加入自选</h2>
+      <p><a href="market.html" data-en="Open market quotes and search">打开行情与品种搜索</a></p>
+      <dl class="guide-points">
+        <div><dt data-en="Find stocks and ETFs by name or code">按名称或代码发现股票和 ETF</dt><dd data-en="Try AAPL, QQQ, 600519 or 00700. Choose a market and check the name, instrument type, currency and quote timestamp before adding a result. A parseable quote verifies the result, not that it is exchange-real-time.">可以试搜 AAPL、QQQ、600519 或 00700。选择市场，核对名称、品种、币种和报价时间后再加入自选。拿到可解析报价不等于交易所实时行情。</dd></div>
+        <div><dt data-en="Keep favorites locally or sync after signing in">游客本机保存，登录后云同步</dt><dd data-en="Guest favorites stay in this browser. GitHub sign-in opens the cloud account site; you can explicitly import local favorites rather than silently overwrite either list. Up to 40 favorites are supported.">游客自选保存在当前浏览器。GitHub 登录会进入云同步站点，可明确选择导入本机自选，不会静默覆盖任一列表。最多支持 40 项自选。</dd></div>
+        <div><dt data-en="Read timestamps and units, not just prices">看数值，也看单位和数据时间</dt><dd data-en="Quotes may be delayed. The visible page refreshes every 60 seconds; Treasury yields and USD/CNH are daily references, not live trades. The gold conversion uses offshore CNH per gram, not onshore CNY or a jewelry-store price.">报价可能延迟；页面可见时每 60 秒更新。国债收益率与 USD/CNH 为日频参考，并非实时成交。黄金换算采用离岸 CNH/克口径，不是在岸 CNY 或金店售价。</dd></div>
+      </dl>
+      <p class="guide-note" data-en="Market information is for reference, not investment advice. Live search, quotes and cloud sync require a network connection.">行情仅供参考，不构成投资建议。在线搜索、更新报价和云同步需要网络连接。</p>
+    </section>
+
     <section class="guide-section" id="mcp">
       <h2 data-en="Connect MCP to look up holidays, count workdays, and convert time zones">接入 MCP，让 AI 查假期、算工作日和换时区</h2>
-      <p data-en="MCP is a way for AI clients to call tools. This service is public and read-only. In a client that supports Streamable HTTP, add the URL below as a remote MCP server; no API key or sign-in is required.">MCP 是 AI 客户端调用工具的方式。在支持 Streamable HTTP 的客户端中添加下面的远程地址即可。服务公开、只读，不需要 API Key 或登录。</p>
+      <p data-en="MCP lets AI clients call tools. Add the remote URL below in a native or server-side client supporting Streamable HTTP. The public read-only endpoint needs no API key or sign-in; it rejects browser Origin headers and cannot be called directly by browser JavaScript.">MCP 是 AI 客户端调用工具的方式。在支持 Streamable HTTP 的原生或服务端客户端中添加下面的远程地址。服务公开、只读，不需要 API Key 或登录；拒绝携带浏览器 Origin 的请求，不支持网页 JavaScript 直接跨域调用。</p>
       <div class="guide-endpoint guide-endpoint--primary">
         <strong data-en="MCP endpoint · Render">MCP 地址 · Render</strong>
         <code id="primaryMcp">https://moyu-calendar-mcp.onrender.com/mcp</code>
@@ -64,6 +88,48 @@
         <div><dt><code>find_meeting_windows</code></dt><dd data-en="Find overlapping work hours on workdays for two to four people over up to seven days. It does not check personal availability or book meetings.">在最多七天内找两到四人在工作日的共同办公时间。不查询个人忙闲，也不会预约会议。</dd></div>
       </dl>
       <p class="guide-note" data-en="Try asking: “Under Saudi Arabia’s financial-sector holiday schedule, how many workdays are there from September 24 to 27, 2026?” The result is 2. The holiday-based tools return an error for missing years rather than an estimate. The lunar almanac is only on the website.">接入后可以试问：「按沙特阿拉伯金融业的假期安排，2026 年 9 月 24 日到 27 日有几个工作日？」答案是 2 个。依赖假期数据的工具遇到未收录的年份会报错，不估算；农历宜忌请在网页上使用。</p>
+    </section>
+
+    <section class="guide-section" id="cli">
+      <h2 data-en="Use the CLI with an independently approved account credential">CLI 用独立授权管理个人云端自选</h2>
+      <p data-en="The moyu CLI is part of this repository, not a published npm package. It searches market instruments without signing in; reading or changing a cloud watchlist requires browser approval. Start with read-only access when you only need to inspect favorites.">moyu CLI 随仓库源码提供，尚未发布 npm 包。搜索行情不需要登录；读取或修改云端自选需要在浏览器批准授权。只查看自选时优先使用只读权限。</p>
+      <details class="guide-details">
+        <summary data-en="Install from source and read your watchlist">从源码安装并读取自选</summary>
+        <p data-en="Use Node.js 24; running the CLI directly requires no npm dependencies. Saving a login requires macOS Keychain or an unlocked Linux Secret Service with secret-tool and a D-Bus user session. There is no plaintext credential fallback; native Windows credential storage is not supported.">使用 Node.js 24，直接运行 CLI 无需安装 npm 依赖。保存登录需 macOS 钥匙串，或带 secret-tool、D-Bus 用户会话且已解锁的 Linux Secret Service；不降级为明文凭据文件，暂不支持原生 Windows 凭据存储。</p>
+        <pre><code>git clone https://github.com/advence-liz/cal.git
+cd cal
+node cli/bin.mjs --help
+node cli/bin.mjs login --read-only
+node cli/bin.mjs whoami --json
+node cli/bin.mjs watchlist list --json</code></pre>
+        <p data-en="For an existing checkout, run the CLI from its root instead of cloning again. Confirm the account, code and requested permissions in your own browser; do not approve an authorization request you did not start.">已有 checkout 时直接在仓库根运行，不重复克隆。在本人浏览器核对账户、验证码和申请权限，不批准并非自己发起的授权请求。</p>
+      </details>
+      <dl class="guide-points">
+        <div><dt data-en="Search without account access">公开搜索不读取账户</dt><dd><code>node cli/bin.mjs market search AAPL --json</code></dd></div>
+        <div><dt data-en="Grant writes only when needed">仅在需要时批准写权限</dt><dd data-en="A read-only credential cannot add or remove favorites. Changes require your explicit approval of write access; neither an AI assistant nor the CLI should silently upgrade an existing credential.">只读凭据不能增删自选。修改需要本人明确批准写权限；AI 助手和 CLI 都不应静默升级已有凭据。</dd></div>
+        <div><dt data-en="Keep CLI and browser sessions separate">终端与浏览器会话独立</dt><dd data-en="The CLI does not copy browser cookies. Revoke an authorized terminal from the account website, or use CLI logout for the current credential. The public MCP never receives this account access.">CLI 不复制浏览器 Cookie。可在账户网站撤销已授权终端，或用 CLI logout 撤销当前凭据。公开 MCP 不会获得这份账户权限。</dd></div>
+      </dl>
+      <p><a href="https://github.com/advence-liz/cal/blob/main/.agents/skills/cal-cli/SKILL.md" data-en="Read the complete CLI installation, AI integration and revocation guide">完整 CLI 安装、AI 集成与撤销指南</a></p>
+    </section>
+
+    <section class="guide-section" id="faq">
+      <h2 data-en="Choose the right entry point for the task">先分清是否需要账户、联网和 AI 客户端</h2>
+      <details class="guide-details">
+        <summary data-en="Do I need to sign in?">需要登录才能用吗？</summary>
+        <p data-en="No sign-in is needed for the calendar, public MCP, market search or guest favorites. Cloud watchlists use GitHub sign-in. The CLI has a separate browser-approved credential for personal cloud data.">日历、公开 MCP、行情搜索和游客自选都不需要登录。云端自选使用 GitHub 登录；CLI 访问个人云端数据时另行取得浏览器批准的凭据。</p>
+      </details>
+      <details class="guide-details">
+        <summary data-en="What works offline?">离线时能用哪些功能？</summary>
+        <p data-en="After an online visit and successful caching, the calendar can display cached pages and holiday data offline. Offline mode cannot fetch new quotes, search providers or sync cloud favorites; any retained quote must be read with its original timestamp.">联网访问并成功缓存后，可离线查看已缓存的页面和假期数据。离线不能获取新报价、向供应商搜索或同步云端自选；保留的旧报价须结合原有时间阅读。</p>
+      </details>
+      <details class="guide-details">
+        <summary data-en="Does a region include every local holiday?">一个地区是否覆盖所有地方假期？</summary>
+        <p data-en="No. Use the scope shown in the region picker: examples include US federal holidays, England and Wales, New South Wales in Australia, and Saudi Arabia's financial sector. These are not interchangeable with all state, provincial or industry calendars. Holiday-based MCP tools reject years that have not been included rather than estimating them.">不一定。以地区选择器注明的口径为准，例如美国联邦、英格兰和威尔士、澳大利亚新南威尔士州、沙特阿拉伯金融业，不能替代所有州省或行业假期。依赖假期数据的 MCP 工具会拒绝未收录年份，不做估算。</p>
+      </details>
+      <details class="guide-details">
+        <summary data-en="Is an AI model or LangChain built into the project?">项目内置 AI 模型或 LangChain 吗？</summary>
+        <p data-en="No. The website and CLI run ordinary application logic; the MCP service exposes deterministic calendar tools through the official MCP SDK. A compatible external AI client decides how to call them and applies its own model and billing rules. No model API key is required by this project.">没有。网页与 CLI 执行普通应用逻辑；MCP 服务通过官方 MCP SDK 提供确定性的日历工具。兼容的外部 AI 客户端决定如何调用，并按自己的模型和计费规则运行。本项目不要求模型 API Key。</p>
+      </details>
     </section>
   </main>
   <footer class="foot">
