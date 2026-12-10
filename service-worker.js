@@ -6,12 +6,15 @@
 // is visible on the very next load, and only fall back to the cached shell
 // when offline. (A stale-while-revalidate strategy was tried first but meant
 // every update needed two page loads to show up — network-first avoids that.)
-const CACHE_NAME = 'cal-shell-v43';
+const CACHE_NAME = 'cal-shell-v44';
 const SHELL_FILES = [
   './',
   './index.html',
   './guide.html',
   './guide.js',
+  './cli.html',
+  './cli-approval.js',
+  './cli.css',
   './market.html',
   './market.js',
   './market-discovery.js',

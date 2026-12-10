@@ -21,6 +21,10 @@ test('static output preserves the existing PWA without publishing backend code o
     for (const path of marketAssets) assert.ok((await stat(join(dest, path))).isFile(), path);
     const shellSource = await readFile(join(dest, 'service-worker.js'), 'utf8');
     for (const path of marketAssets) assert.ok(shellSource.includes(`'./${path}'`), path);
+    for (const path of ['cli.html', 'cli-approval.js', 'cli.css']) {
+      assert.ok((await stat(join(dest, path))).isFile(), path);
+      assert.ok(shellSource.includes(`'./${path}'`), path);
+    }
     assert.match(home, /href="guide\.html"[^>]*data-i18n="guideLink"/);
     const guide = await readFile(join(dest, 'guide.html'), 'utf8');
     const market = await readFile(join(dest, 'market.html'), 'utf8');
@@ -51,7 +55,7 @@ test('static output preserves the existing PWA without publishing backend code o
       assert.ok((await stat(join(dest, 'data', file))).isFile(), file);
     }
     const files = await readdir(dest);
-    for (const path of ['mcp', 'account', 'server.mjs', 'server.test.mjs', '.env', '.git', '.github', 'scripts', 'tests.html', 'package.json', 'package-lock.json', 'workday.test.js']) {
+    for (const path of ['mcp', 'account', 'cli', 'server.mjs', 'server.test.mjs', '.env', '.git', '.github', 'scripts', 'tests.html', 'package.json', 'package-lock.json', 'workday.test.js']) {
       assert.ok(!files.includes(path), path);
     }
   } finally { await rm(dest, { recursive: true }); }
@@ -66,7 +70,7 @@ test('account responses never enter the offline service-worker cache', async () 
     fetch: async () => ({ ok: true, headers: new Headers({ 'cache-control': 'private, no-store' }), clone: () => ({}) }),
     caches: { open: async () => ({ put: async () => { cached++; } }) },
   });
-  for (const path of ['/api/account', '/api/watchlist', '/api/auth/callback/github?code=private', '/account-config.json']) {
+  for (const path of ['/api/account', '/api/watchlist', '/api/cli/account', '/api/cli/token', '/api/account/cli/credentials', '/api/auth/callback/github?code=private', '/account-config.json']) {
     let intercepted = false;
     handlers.get('fetch')({ request: { method: 'GET', url: `https://calendar.example${path}` }, respondWith: () => { intercepted = true; } });
     assert.equal(intercepted, false, path);

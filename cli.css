@@ -1,0 +1,11 @@
+.cli-account { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .6rem; }
+.cli-account #cli-user { overflow-wrap: anywhere; }
+.cli-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.guide-body .language-toggle { min-height: 44px; white-space: normal; }
+#cli-code { display: block; font-size: clamp(1.7rem, 7vw, 2.6rem); font-weight: 650; letter-spacing: .08em; margin-block: .5rem; overflow-wrap: anywhere; }
+#cli-approve { border-color: var(--today); background: var(--alt-bg); font-weight: 650; }
+#cli-credentials { list-style: none; padding: 0; }
+#cli-credentials li { padding-block: 1rem; border-bottom: 1px solid var(--border); }
+#cli-credentials p { color: var(--muted); overflow-wrap: anywhere; }
+#cli-status { padding-block: .75rem; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .guide-top { align-items: flex-start; } .guide-home { flex-shrink: 0; } }
