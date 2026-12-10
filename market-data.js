@@ -16,6 +16,61 @@ export const INSTRUMENTS = [
   entry('cn-treasury-10y', 'CN10Y', ['中国 10 年期国债收益率', 'China 10-year Treasury yield'], 3, ['% / 年', '% p.a.'], 'Asia/Shanghai', { kind: 'yield', digits: 4, field: 'EMM00166466', source: ['东方财富 Choice', 'Eastmoney Choice'], sourceUrl: 'https://data.eastmoney.com/cjsj/zmgzsyl.html' }),
 ].map(i => ({ ...i, digits: i.digits ?? 2, source: i.source ?? ['腾讯财经', 'Tencent Finance'], sourceUrl: i.sourceUrl ?? `https://gu.qq.com/${i.code}` }));
 
+export const MAX_FAVORITES = 40;
+export function instrumentFor(id, quote) {
+  const preset = INSTRUMENTS.find(instrument => instrument.id === id);
+  if (preset) return preset;
+  if (typeof id !== 'string') return null;
+  const market = /^(sh[56]\d{5}|sz[013]\d{5})$/.test(id) ? 'cn' : /^hk0\d{4}$/.test(id) ? 'hk' : /^us[A-Z]{1,8}$/.test(id) ? 'us' : null;
+  if (!market) return null;
+  const currency = { cn: 'CNY', hk: 'HKD', us: 'USD' }[market];
+  return {
+    id, code: id, name: quote?.name ? [quote.name, quote.name] : [id, id], group: 4, kind: 'security', market,
+    unit: quote ? [currency, currency] : ['币种待验证', 'Currency unverified'], digits: market === 'cn' ? 3 : 2,
+    timeZone: { cn: 'Asia/Shanghai', hk: 'Asia/Hong_Kong', us: 'America/New_York' }[market],
+    source: ['腾讯财经', 'Tencent Finance'], sourceUrl: `https://gu.qq.com/${id}`,
+    history: true, historyCode: quote?.historyCode, securityType: quote?.securityType,
+  };
+}
+export const validInstrumentIds = ids => Array.isArray(ids) && ids.length <= MAX_FAVORITES && ids.every(id => instrumentFor(id));
+export function exactInstruments(value) {
+  const input = value.trim();
+  const prefixed = /^(sh|sz|hk)(\d+)$/i.exec(input) || /^(us)([a-zA-Z]+)$/.exec(input);
+  const normalized = prefixed ? `${prefixed[1].toLowerCase()}${prefixed[1].toLowerCase() === 'us' ? prefixed[2].toUpperCase() : prefixed[2]}` : input;
+  const canonical = instrumentFor(normalized);
+  if (canonical) return [canonical];
+  const code = input.replace(/^(sh|sz|hk|us)/i, prefix => prefix.toLowerCase());
+  const candidates = /^\d{5}$/.test(code) ? [`hk${code}`] : /^\d{6}$/.test(code) ? [`sh${code}`, `sz${code}`] : /^[a-z]{1,8}$/i.test(code) ? [`us${code.toUpperCase()}`] : [];
+  return candidates.map(id => instrumentFor(id)).filter(Boolean);
+}
+export function parseSuggestions(text) {
+  const raw = /^\s*v_hint="([^"\r\n]*)";?\s*$/.exec(text)?.[1];
+  if (!raw || raw === 'N') return [];
+  const results = new Map();
+  for (const record of raw.split('^').slice(0, 50)) {
+    const [market, symbol, encodedName, , type] = record.split('~');
+    const name = encodedName?.replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    if (!['GP', 'GP-A', 'GP-ETF', 'ETF', 'GP-FUND'].includes(type)) continue;
+    const code = market === 'us' && /^[a-z]{1,8}\.[a-z]{1,4}$/i.test(symbol) ? symbol.split('.')[0].toUpperCase() : symbol;
+    const instrument = instrumentFor(`${market}${code}`);
+    if (instrument?.kind === 'security' && typeof name === 'string' && name.length <= 80 && !/[\x00-\x1f\x7f]/.test(name)) results.set(instrument.id, { ...instrument, name: [name, name] });
+  }
+  return [...results.values()].slice(0, 10);
+}
+export async function fetchSuggestions(query, options = {}) {
+  const url = new URL('https://smartbox.gtimg.cn/s3/');
+  url.searchParams.set('q', query); url.searchParams.set('t', 'all');
+  const text = new TextDecoder('gb18030').decode(await request(url, options));
+  if (!/^\s*v_hint="[^"\r\n]*";?\s*$/.test(text)) throw Error('Invalid search response');
+  return parseSuggestions(text);
+}
+
+export function quoteAgeDays(instrument, quote, now = Date.now()) {
+  if (!quote) return null;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone:instrument.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(now)).map(part=>[part.type,part.value]));
+  return Math.floor((Date.UTC(+parts.year,+parts.month-1,+parts.day) - Date.parse(`${quote.asOf.slice(0,10)}T00:00:00Z`))/86400000);
+}
+
 export function convertGold(usdPerTroyOunce, cnhPerUsd, grams) {
   if (![usdPerTroyOunce, cnhPerUsd, grams].every(value => Number.isFinite(value) && value > 0)) return null;
   const perGram = usdPerTroyOunce * cnhPerUsd / 31.1034768;
@@ -37,10 +92,10 @@ function quote(priceValue, previousValue, percentValue, asOf) {
 }
 const compactDate = value => /^\d{14}$/.test(value ?? '') ? `${value.slice(0,4)}-${value.slice(4,6)}-${value.slice(6,8)} ${value.slice(8,10)}:${value.slice(10,12)}:${value.slice(12,14)}` : value?.replaceAll('/', '-');
 
-export function parseTencent(text) {
+export function parseTencent(text, instruments = INSTRUMENTS) {
   const records = new Map([...text.matchAll(/^v_([\w.]+)="([^"\r\n]*)";?\s*$/gm)].map(m => [m[1], m[2]]));
   const result = new Map();
-  for (const instrument of INSTRUMENTS) {
+  for (const instrument of instruments) {
     const raw = records.get(instrument.code);
     if (!raw) continue;
     let q;
@@ -51,6 +106,15 @@ export function parseTencent(text) {
       const f = raw.split('~');
       if (f[2] !== 'EURUSD') continue;
       q = quote(f[3], f[6], f[13], compactDate(f[5]));
+    } else if (instrument.kind === 'security') {
+      const f = raw.split('~'), symbol = instrument.code.slice(2);
+      const identity = instrument.market === 'us' ? new RegExp(`^${symbol}\\.[A-Z]{1,4}$`).test(f[2]) : f[2] === symbol;
+      const currency = f[{ us: 35, hk: 75, cn: 82 }[instrument.market]];
+      const type = f[{ us: 56, hk: 63, cn: 61 }[instrument.market]];
+      if (!identity || currency !== { us: 'USD', hk: 'HKD', cn: 'CNY' }[instrument.market] || !['GP', 'GP-A', 'GP-ETF', 'ETF', 'GP-FUND'].includes(type)) continue;
+      if (!f[1]?.trim() || f[1].length > 80 || /[\x00-\x1f\x7f]/.test(f[1])) continue;
+      q = quote(f[3], f[4], f[32], compactDate(f[30]));
+      if (q) Object.assign(q, { name: f[1], currency, historyCode: instrument.market === 'us' ? `us${f[2]}` : instrument.code, securityType: ['ETF', 'GP-ETF'].includes(type) ? 'ETF' : type === 'GP-FUND' ? 'fund' : 'stock' });
     } else {
       const f = raw.split('~');
       if (f[2] !== instrument.expected) continue;
@@ -91,7 +155,7 @@ export function parseHistory(payload, code) {
 }
 async function request(url, { fetcher = fetch, signal } = {}) {
   const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000);
-  const response = await fetcher(url, { signal: combined, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+  const response = await fetcher(url, { signal: combined, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw Error(`HTTP ${response.status}`);
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > 1000000) throw Error('Response too large');
@@ -135,7 +199,7 @@ export async function fetchQuotes(options = {}) {
   responses.forEach((response, index) => {
     if (response.status !== 'fulfilled') { errors.push(String(response.reason)); return; }
     try {
-      if (requests[index].kind === 'tencent') for (const [id, q] of parseTencent(new TextDecoder('gb18030').decode(response.value))) quotes.set(id, q);
+      if (requests[index].kind === 'tencent') for (const [id, q] of parseTencent(new TextDecoder('gb18030').decode(response.value), selection)) quotes.set(id, q);
       else if (requests[index].kind === 'yield') for (const [id, q] of parseTreasuryYields(JSON.parse(new TextDecoder().decode(response.value)))) quotes.set(id, q);
       else quotes.set('usd-cnh', response.value);
     } catch (error) { errors.push(String(error)); }
@@ -143,8 +207,9 @@ export async function fetchQuotes(options = {}) {
   return { quotes, errors };
 }
 export async function fetchHistory(instrument, options = {}) {
-  if (!instrument.history) return [];
+  if (!instrument.history || (instrument.kind === 'security' && !instrument.historyCode)) return [];
+  const code = instrument.historyCode ?? instrument.code;
   const url = new URL('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get');
-  url.searchParams.set('param', `${instrument.code},day,,,60,qfq`);
-  return parseHistory(JSON.parse(new TextDecoder().decode(await request(url, options))), instrument.code);
+  url.searchParams.set('param', `${code},day,,,60,${instrument.kind === 'security' ? '' : 'qfq'}`);
+  return parseHistory(JSON.parse(new TextDecoder().decode(await request(url, options))), code);
 }

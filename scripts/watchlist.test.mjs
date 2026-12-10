@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createWatchlist } from '../watchlist.js';
+import { MAX_FAVORITES } from '../market-data.js';
 
 const origin = 'https://calendar.example';
 function fixture({ ids = ['gold'], user = null, saved = ['nasdaq'], failStorage = false } = {}) {
@@ -146,6 +147,35 @@ test('an explicitly empty guest list survives the OAuth handoff', async () => {
   await model.login([]);
   const callback = new URL(calls.find(call => call.path === 'api/auth/sign-in/social').body.callbackURL);
   assert.equal(callback.searchParams.get('import'), '');
+});
+
+test('new securities survive guest reload, OAuth handoff, cloud sync and explicit import', async () => {
+  const guest = fixture({saved:['usAAPL', 'gold', 'https://untrusted.test']});
+  assert.deepEqual(guest.model.ids, ['usAAPL', 'gold']);
+  assert.equal(await guest.model.toggle('hk00700'), true);
+  assert.deepEqual(JSON.parse(guest.values.get('cal:market-favorites')), ['usAAPL', 'gold', 'hk00700']);
+  await guest.model.connect();
+  await guest.model.login();
+  const callback = new URL(guest.calls.find(call => call.path === 'api/auth/sign-in/social').body.callbackURL);
+  assert.equal(callback.searchParams.get('import'), 'usAAPL,gold,hk00700');
+  const {model} = fixture({user:{id:'u1',name:'Account one'}, ids:['usQQQ'], saved:['sh600519']});
+  assert.equal(await model.connect(), true);
+  assert.deepEqual(model.ids, ['usQQQ']);
+  await model.toggle('usAAPL');
+  await model.importLocal();
+  assert.deepEqual(model.ids, ['usQQQ', 'usAAPL', 'sh600519']);
+  await model.logout();
+  assert.deepEqual(model.ids, ['sh600519']);
+});
+test('favorite count is bounded without preventing removal or mutating storage on refusal', async () => {
+  const ids = Array.from({length:MAX_FAVORITES}, (_, i) => `sh${600000+i}`);
+  const {model, values} = fixture({saved:ids});
+  assert.equal(await model.toggle('usAAPL'), false);
+  assert.equal(model.status, 'limit');
+  assert.deepEqual(JSON.parse(values.get('cal:market-favorites')), ids);
+  assert.equal(await model.toggle(ids[0]), true);
+  assert.equal(await model.toggle('usAAPL'), true);
+  assert.equal(model.ids.length, MAX_FAVORITES);
 });
 
 test('malformed remote data and untrusted login redirects are rejected', async () => {

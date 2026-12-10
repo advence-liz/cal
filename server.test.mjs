@@ -39,6 +39,54 @@ test('unconfigured account service still serves public MCP and static guest page
   assert.equal((await mcp.json()).result.tools.length, 8);
 });
 
+test('public instrument search is anonymous, validated, cached and isolated from private APIs', async t => {
+  const queries = [];
+  const server = await createServer({search:async (query, {signal}) => {
+    queries.push(query);
+    assert.ok(signal instanceof AbortSignal);
+    return [{id:'usAAPL',name:['苹果','苹果']}];
+  }});
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (let index=0;index<2;index++) {
+    const response = await fetch(`${base}/api/market/search?q=AAPL`,{headers:{Origin:'https://static.example',cookie:'cal-account.session_token=must-not-authorize-search'}});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('access-control-allow-origin'),'*');
+    assert.equal(response.headers.get('access-control-allow-credentials'),null);
+    assert.equal(response.headers.get('set-cookie'),null);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await response.json(),{items:[{id:'usAAPL',name:['苹果','苹果']}]});
+  }
+  assert.deepEqual(queries,['AAPL']);
+  for (const suffix of ['', '?q=x', '?q=AAPL&q=QQQ', '?q=AAPL&url=https://example.test', '?q=https://example.test',`?q=${'a'.repeat(41)}`]) assert.equal((await fetch(`${base}/api/market/search${suffix}`)).status,400);
+  assert.equal((await fetch(`${base}/api/market/search?q=AAPL`,{method:'POST'})).status,405);
+  assert.equal((await fetch(`${base}/api/account`,{headers:{Origin:'https://static.example'}})).headers.get('access-control-allow-origin'),null);
+  for(let index=0;index<59;index++) assert.equal((await fetch(`${base}/api/market/search?q=ZZ${index}`)).status,200);
+  assert.equal((await fetch(`${base}/api/market/search?q=budget-exceeded`)).status,429);
+  assert.equal((await fetch(`${base}/api/market/search?q=AAPL`)).status,200,'Cached searches do not consume upstream budget');
+});
+test('instrument search applies backpressure and cancels abandoned upstream work', async t => {
+  const pending = [];
+  const server = await createServer({search:(_query,options)=>new Promise(resolve=>pending.push({resolve,signal:options.signal}))});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base=`http://127.0.0.1:${server.address().port}/api/market/search`;
+  const first=fetch(`${base}?q=AAPL`), second=fetch(`${base}?q=QQQ`);
+  const deadline=Date.now()+3000;
+  while(pending.length<2) { if(Date.now()>deadline)throw Error('No upstream requests');await new Promise(resolve=>setImmediate(resolve)); }
+  assert.equal((await fetch(`${base}?q=MSFT`)).status,429);
+  pending.forEach(({resolve})=>resolve([]));
+  assert.deepEqual(await Promise.all([first,second].map(async promise=>(await promise).status)),[200,200]);
+  assert.equal((await fetch(`${base}?q=AAPL`)).status,200);
+  const controller=new AbortController();
+  const cancelled=fetch(`${base}?q=MSFT`,{signal:controller.signal}).catch(()=>null);
+  while(pending.length<3) { if(Date.now()>deadline)throw Error('No cancellable request');await new Promise(resolve=>setImmediate(resolve)); }
+  controller.abort(); await cancelled;
+  while(!pending[2].signal.aborted) { if(Date.now()>deadline)throw Error('Upstream not cancelled');await new Promise(resolve=>setImmediate(resolve)); }
+  pending[2].resolve([]);
+});
+
 test('partially configured accounts fail startup instead of silently disabling authentication', async () => {
   const env = { ...process.env };
   for (const key of accountKeys) delete env[key];

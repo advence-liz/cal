@@ -3,14 +3,24 @@ import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders } from 'better-auth/node';
 import { fileURLToPath } from 'node:url';
-import { INSTRUMENTS } from '../market-data.js';
+import { instrumentFor, validInstrumentIds, MAX_FAVORITES, fetchQuotes } from '../market-data.js';
 import { githubRequests } from './github.mjs';
 
-const instruments = new Set(INSTRUMENTS.map(instrument => instrument.id));
-const validIds = ids => Array.isArray(ids) && ids.length <= instruments.size && ids.every(id => instruments.has(id));
+const validIds = validInstrumentIds;
+let quoteChecks = 0;
+async function verifySecurities(ids) {
+  const instruments = ids.map(id => instrumentFor(id)).filter(instrument => instrument.kind === 'security');
+  if (!instruments.length) return;
+  if (quoteChecks >= 2) throw Object.assign(Error('Quote checks busy'), {status:429});
+  quoteChecks++;
+  try {
+    const result = await fetchQuotes({instruments});
+    if (instruments.some(instrument => !result.quotes.has(instrument.id))) throw Error('Security unavailable');
+  } finally { quoteChecks--; }
+}
 const fields = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
 
-export async function createAccountApp({ pool, origin, secret, github, production = true, staticDir = fileURLToPath(new URL('../dist/', import.meta.url)) }) {
+export async function createAccountApp({ pool, origin, secret, github, production = true, staticDir = fileURLToPath(new URL('../dist/', import.meta.url)), verifyInstruments = verifySecurities }) {
   const url = new URL(origin);
   if (url.origin !== origin || !(url.protocol === 'https:' || (!production && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))) || secret.length < 32 || !github?.clientId || !github?.clientSecret) throw Error('Invalid account service configuration');
   const auth = betterAuth({
@@ -34,18 +44,28 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     await lock.query('SELECT pg_advisory_unlock(16501323, 1)').finally(() => lock.release());
   }
   const store = {
-    async read(userId) {
-      const result = await pool.query('SELECT instrument_id FROM cal_favorites WHERE user_id = $1 ORDER BY instrument_id', [userId]);
-      return result.rows.map(row => row.instrument_id).filter(id => instruments.has(id));
+    async read(userId, client = pool) {
+      const result = await client.query('SELECT instrument_id FROM cal_favorites WHERE user_id = $1 ORDER BY instrument_id', [userId]);
+      return result.rows.map(row => row.instrument_id).filter(id => instrumentFor(id));
     },
     async set(userId, id, selected) {
-      if (selected) await pool.query('INSERT INTO cal_favorites (user_id, instrument_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, id]);
-      else await pool.query('DELETE FROM cal_favorites WHERE user_id = $1 AND instrument_id = $2', [userId, id]);
-      return store.read(userId);
+      return store.change(userId, selected ? [id] : [], selected ? null : id);
     },
-    async import(userId, ids) {
-      await pool.query('INSERT INTO cal_favorites (user_id, instrument_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING', [userId, ids]);
-      return store.read(userId);
+    async import(userId, ids) { return store.change(userId, ids); },
+    async change(userId, ids, remove = null) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE', [userId]);
+        const current = await store.read(userId, client);
+        if (new Set([...current, ...ids]).size > MAX_FAVORITES && !remove) throw Object.assign(Error('Watchlist limit'), {status:422});
+        if (remove) await client.query('DELETE FROM cal_favorites WHERE user_id = $1 AND instrument_id = $2', [userId, remove]);
+        if (ids.length) await client.query('INSERT INTO cal_favorites (user_id, instrument_id) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING', [userId, ids]);
+        const result = await store.read(userId, client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
     },
   };
   const app = express();
@@ -126,11 +146,14 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     next();
   }, express.json({ limit: '4kb', strict: false }));
   app.post('/api/watchlist/item', signedIn(async (req, res, userId) => {
-    if (!fields(req.body, ['id', 'selected']) || !instruments.has(req.body.id) || typeof req.body.selected !== 'boolean') return res.status(400).json({ error: 'invalid_input' });
+    if (!fields(req.body, ['id', 'selected']) || !instrumentFor(req.body.id) || typeof req.body.selected !== 'boolean') return res.status(400).json({ error: 'invalid_input' });
+    if (req.body.selected && !(await store.read(userId)).includes(req.body.id)) await verifyInstruments([req.body.id]);
     res.json({ ids: await store.set(userId, req.body.id, req.body.selected) });
   }));
   app.post('/api/watchlist/import', signedIn(async (req, res, userId) => {
     if (!fields(req.body, ['ids']) || !validIds(req.body.ids)) return res.status(400).json({ error: 'invalid_input' });
+    const existing = new Set(await store.read(userId));
+    await verifyInstruments([...new Set(req.body.ids)].filter(id=>!existing.has(id)));
     res.json({ ids: await store.import(userId, req.body.ids) });
   }));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
@@ -138,8 +161,8 @@ export async function createAccountApp({ pool, origin, secret, github, productio
   app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use((error, _req, res, _next) => {
     if (res.headersSent) return res.end();
-    const status = error.type === 'entity.too.large' ? 413 : error.type === 'entity.parse.failed' ? 400 : 503;
-    res.status(status).json({ error: status === 503 ? 'unavailable' : 'invalid_body' });
+    const status = [422, 429].includes(error.status) ? error.status : error.type === 'entity.too.large' ? 413 : error.type === 'entity.parse.failed' ? 400 : 503;
+    res.status(status).json({ error: status === 422 ? 'watchlist_limit' : status === 429 ? 'busy' : status === 503 ? 'unavailable' : 'invalid_body' });
   });
   return { app, auth, store };
 }
