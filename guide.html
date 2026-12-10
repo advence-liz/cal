@@ -61,7 +61,7 @@
 
     <section class="guide-section" id="mcp">
       <h2 data-en="Connect MCP to look up holidays, count workdays, and convert time zones">接入 MCP，让 AI 查假期、算工作日和换时区</h2>
-      <p data-en="MCP is a way for AI clients to call tools. This service is public and read-only. In a client that supports Streamable HTTP, add the URL below as a remote MCP server; no API key or sign-in is required.">MCP 是 AI 客户端调用工具的方式。在支持 Streamable HTTP 的客户端中添加下面的远程地址即可。服务公开、只读，不需要 API Key 或登录。</p>
+      <p data-en="MCP lets AI clients call tools. Add the remote URL below in a native or server-side client supporting Streamable HTTP. The public read-only endpoint needs no API key or sign-in; it rejects browser Origin headers and cannot be called directly by browser JavaScript.">MCP 是 AI 客户端调用工具的方式。在支持 Streamable HTTP 的原生或服务端客户端中添加下面的远程地址。服务公开、只读，不需要 API Key 或登录；拒绝携带浏览器 Origin 的请求，不支持网页 JavaScript 直接跨域调用。</p>
       <div class="guide-endpoint guide-endpoint--primary">
         <strong data-en="MCP endpoint · Render">MCP 地址 · Render</strong>
         <code id="primaryMcp">https://moyu-calendar-mcp.onrender.com/mcp</code>
@@ -95,10 +95,9 @@
       <p data-en="The moyu CLI is part of this repository, not a published npm package. It searches market instruments without signing in; reading or changing a cloud watchlist requires browser approval. Start with read-only access when you only need to inspect favorites.">moyu CLI 随仓库源码提供，尚未发布 npm 包。搜索行情不需要登录；读取或修改云端自选需要在浏览器批准授权。只查看自选时优先使用只读权限。</p>
       <details class="guide-details">
         <summary data-en="Install from source and read your watchlist">从源码安装并读取自选</summary>
-        <p data-en="Use Node.js 24. Saving a login requires macOS Keychain or an unlocked Linux Secret Service with secret-tool and a D-Bus user session. There is no plaintext credential fallback; native Windows credential storage is not supported.">使用 Node.js 24。保存登录需 macOS 钥匙串，或带 secret-tool、D-Bus 用户会话且已解锁的 Linux Secret Service；不降级为明文凭据文件，暂不支持原生 Windows 凭据存储。</p>
+        <p data-en="Use Node.js 24; running the CLI directly requires no npm dependencies. Saving a login requires macOS Keychain or an unlocked Linux Secret Service with secret-tool and a D-Bus user session. There is no plaintext credential fallback; native Windows credential storage is not supported.">使用 Node.js 24，直接运行 CLI 无需安装 npm 依赖。保存登录需 macOS 钥匙串，或带 secret-tool、D-Bus 用户会话且已解锁的 Linux Secret Service；不降级为明文凭据文件，暂不支持原生 Windows 凭据存储。</p>
         <pre><code>git clone https://github.com/advence-liz/cal.git
 cd cal
-npm ci --omit=dev
 node cli/bin.mjs --help
 node cli/bin.mjs login --read-only
 node cli/bin.mjs whoami --json

@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | 假期与工作日 | 多地区法定假期、调休补班、拼假、区间工作日与前后推算 | 以选择器注明的地区范围和已收录年份为准，不代表全球全覆盖 |
 | 多时区时钟 | 同时对比多个时区，独立于假期地区切换 | 时区不等于假期口径；农历宜忌不代表海外当地假期 |
-| 行情与个人自选 | 搜索股票、ETF，查看指数、贵金属、国债收益率等指标；游客本机自选或 GitHub 云同步 | 报价可能延迟，国债与汇率为日频参考，不是交易或投资建议 |
+| 行情与个人自选 | 搜索股票、ETF，查看指数、贵金属、国债收益率等指标；游客本机自选或 GitHub 云同步 | 报价可能延迟，国债与 USD/CNH 为日频参考，不是交易或投资建议 |
 | MCP 与 CLI | MCP 查公开日历；CLI 搜索行情并按授权管理云端自选 | 无内置聊天模型；个人写操作需本人明确批准权限 |
 
 ## 两个网页入口都能离线使用
@@ -32,11 +32,11 @@
 
 市场行情页可在「全部行情」中添加或取消品种，再切回「只看自选」。游客自选保存在当前浏览器；云同步使用本项目专属的 GitHub OAuth App 和 Neon PostgreSQL，与公开只读 MCP 共用一个后端进程，但不向 MCP 暴露账户数据，也不与其他项目共用账户数据。首次登录不会自动覆盖或合并，用户可明确导入本机自选；退出后恢复游客列表。
 
-云同步入口由 `account-config.json` 配置，默认 `origin: null` 表示尚未启用；这时网站仍可完整使用本机自选。配置后从两个静态站进入同一个云同步站点登录，不依赖跨站 Cookie。部署与真实 OAuth 验收见 [统一后端与账户发布](.agents/skills/cal-release/SKILL.md#5-日历账户与-mcp-共用一个免费后端按应用隔离工作区)。
+云同步入口由 `account-config.json` 配置，当前仓库指向统一 Render 账户站点；设为 `origin: null` 可禁用静态站的云同步入口，此时仍可使用本机自选。从两个静态站进入同一个云同步站点登录，不依赖跨站 Cookie。部署与真实 OAuth 验收见 [统一后端与账户发布](.agents/skills/cal-release/SKILL.md#5-日历账户与-mcp-共用一个免费后端按应用隔离工作区)。
 
 ## 用 CLI 管理云端自选，AI 调用也遵守同一授权
 
-**CLI 使用独立、可撤销的终端授权，不复制浏览器登录态。** 首次使用需要 Node.js 24、仓库依赖及 macOS 钥匙串或 Linux Secret Service；尚未发布 npm 包，不使用 `npx moyu` 安装。
+**CLI 使用独立、可撤销的终端授权，不复制浏览器登录态。** 首次使用需要 Node.js 24、仓库源码及 macOS 钥匙串或 Linux Secret Service；直接运行 CLI 无需安装 npm 依赖，尚未发布 npm 包，不使用 `npx moyu` 安装。
 
 在当前仓库根目录运行：
 
@@ -51,7 +51,7 @@ node cli/bin.mjs watchlist list --json
 
 ## 用 MCP 查假期和算工作日
 
-**MCP 使用 Render 上的公开只读服务。** 在支持 **Streamable HTTP** 的客户端中添加 `https://moyu-calendar-mcp.onrender.com/mcp`，无需 API Key 或 OAuth。MCP 服务本身不调用模型；AI 客户端仍按自己的规则计费。
+**MCP 使用 Render 上的公开只读服务。** 在支持 **Streamable HTTP** 的原生或服务端客户端中添加 `https://moyu-calendar-mcp.onrender.com/mcp`，无需 API Key 或 OAuth；端点拒绝携带浏览器 Origin 的请求，不支持网页 JavaScript 直接跨域调用。MCP 服务本身不调用模型；AI 客户端仍按自己的规则计费。
 
 Render 免费实例闲置后，首次 MCP 调用可能要等约一分钟。若客户端启动超时，可等待服务唤醒后重连；已接入过摸鱼日历的用户只需替换现有配置里的 URL。两个日历网站不依赖 MCP，不受影响。
 

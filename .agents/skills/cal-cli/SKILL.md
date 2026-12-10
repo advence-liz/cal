@@ -15,14 +15,13 @@ description: 安装或使用摸鱼日历 moyu CLI、登录授权、搜索行情�
 
 ## 1. 安装源码后直接运行，不依赖全局命令
 
-使用 Node.js 24.x、npm、Git，以及能访问账户服务和行情供应商的网络。CLI 本身不需要 Python、Docker、浏览器自动化依赖或本地数据库；完整开发环境另见 [cal-setup](../cal-setup/SKILL.md)。
+使用 Node.js 24.x、Git，以及能访问账户服务和行情供应商的网络。直接运行 CLI 只用 Node 内置和仓库本地模块，不必安装 npm 依赖、Python、Docker 或本地数据库；完整开发环境另见 [cal-setup](../cal-setup/SKILL.md)。
 
 首次获取仓库：
 
 ```bash
 git clone https://github.com/advence-liz/cal.git
 cd cal
-npm ci --omit=dev
 node cli/bin.mjs --help
 ```
 
@@ -102,7 +101,7 @@ node cli/bin.mjs watchlist list --json
 | 错误码 | 处理方式 |
 | --- | --- |
 | `invalid_input` | 核对 `--help`、参数数量、代码和服务地址，不原样重试 |
-| `not_authenticated` / `expired` | 未登录、凭据无效，或本次登录过期/取消；由本人重新登录 |
+| `not_authenticated` / `expired` | 未登录、凭据失效或本次登录过期/取消；由本人重新登录。若本机仍有失效凭据而 `login` 提示 `already_authenticated`，本人确认后先 `logout` 清理，再重新登录 |
 | `already_authenticated` | 已有凭据；不要为方便测试自动退出或替换 |
 | `forbidden` | 缺少所需权限，或本人拒绝授权；不绕过限制、不自动提权 |
 | `watchlist_limit` | 自选满额；让用户决定移除哪项 |
@@ -117,7 +116,7 @@ node cli/bin.mjs watchlist list --json
 
 按顺序执行：
 
-1. 确认 checkout，执行 `node cli/bin.mjs --help`；未安装依赖时先征得安装许可。
+1. 确认 checkout 与 Node.js 24，执行 `node cli/bin.mjs --help`；直接运行 CLI 不需要先安装 npm 依赖。
 2. 用户只查自选时执行 `whoami --json` 与 `watchlist list --json`，不添加、删除或退出；未登录则请本人完成登录，只读任务优先申请 `--read-only`。
 3. 只有用户明确要求写入时，检查 `watchlist:write`，搜索并核实市场/品种，回读原列表后仅修改目标 ID，再回读确认。名称歧义先澄清，缺权限不自动重新授权。
 4. 报告实际完成的操作与数据时间；失败或未验明确说明，不把 `--help`、模拟接口或单测通过当成真实 OAuth 和云同步已验证。
