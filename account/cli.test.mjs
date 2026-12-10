@@ -145,7 +145,7 @@ test('OAuth callbacks accept only the exact CLI page and bounded confirmation co
 test('browser approval, CLI login and browser revocation work end to end without exposing tokens', async () => {
   assert.equal((await fetch(`${origin}/cli.html`)).status, 200);
   const { default: puppeteer } = await import('puppeteer');
-  const browserApp = await puppeteer.launch();
+  const browserApp = await puppeteer.launch({ args: ['--no-sandbox'] });
   const screenshots = await mkdtemp(join(tmpdir(), 'cal-cli-ui-'));
   let output = '', errors = '', saved;
   try {
