@@ -142,6 +142,28 @@ test('OAuth callbacks accept only the exact CLI page and bounded confirmation co
   for (const path of ['/cli.html?code=forged', '/cli.html?code=ABCDE-12345&scope=admin', '/cli.html?code=ABCDE-12345&code=ABCDE-12345', '/cli.html#token', '/cli.html/evil']) assert.equal((await signIn(`${origin}${path}`)).status, 400);
 });
 
+test('static mirrors under a subpath resolve account configuration beside the approval page', async () => {
+  const { default: express } = await import('express');
+  const { default: puppeteer } = await import('puppeteer');
+  const app = express();
+  app.get('/calendar/account-config.json', (_req, res) => res.json({ origin: 'https://calendar.example.test' }));
+  app.use('/calendar', express.static(staticDir));
+  const mirror = createServer(app);
+  mirror.listen(0, '127.0.0.1'); await once(mirror, 'listening');
+  const browserApp = await puppeteer.launch({ args: ['--no-sandbox'] });
+  try {
+    const page = await browserApp.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${mirror.address().port}/calendar/cli.html`);
+    await page.waitForFunction(() => /当前站点不提供账户授权/.test(document.querySelector('#cli-status').textContent));
+    assert.equal(await page.$eval('#cli-service', element => element.href), 'https://calendar.example.test/cli.html');
+    assert.equal(await page.$eval('#cli-service', element => element.hidden), false);
+    assert.equal(await page.$eval('#cli-approve', element => element.disabled), true);
+    assert.deepEqual(errors, []);
+  } finally { await browserApp.close(); await new Promise(resolve => mirror.close(resolve)); }
+});
+
 test('browser approval, CLI login and browser revocation work end to end without exposing tokens', async () => {
   assert.equal((await fetch(`${origin}/cli.html`)).status, 200);
   const { default: puppeteer } = await import('puppeteer');

@@ -88,7 +88,7 @@ window.addEventListener('pageshow', event => { if (event.persisted) location.rel
 render();
 void operation(async () => {
   let config;
-  try { config = await request('/account-config.json'); } catch { state = 'unavailable'; return; }
+  try { config = await request('account-config.json'); } catch { state = 'unavailable'; return; }
   if (config.origin !== location.origin) {
     state = 'unavailable';
     if (typeof config.origin === 'string') {
