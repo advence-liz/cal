@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>终端授权 · 摸鱼日历</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="cli.css">
+</head>
+<body class="guide-body">
+  <header class="guide-top">
+    <a href="./" class="guide-home"><img src="icon.svg" width="24" height="24" alt=""><span data-en="Back to calendar">返回日历</span></a>
+    <div class="cli-account"><button type="button" id="cli-language" class="language-toggle">English</button><span id="cli-user"></span><button type="button" id="cli-login" class="language-toggle" hidden data-en="Sign in with GitHub">GitHub 登录</button></div>
+  </header>
+  <main class="guide-page">
+    <div class="guide-hero">
+      <h1 data-en="Authorize your terminal">授权你的终端</h1>
+      <p data-en="Compare the code with your terminal, check the account and permissions, then approve. Opening this page does not grant access.">核对终端里的验证码、当前账户和权限，再确认授权。打开页面本身不会授予权限。</p>
+    </div>
+    <section class="guide-section" id="cli-confirmation" aria-labelledby="cli-confirmation-title" hidden>
+      <h2 id="cli-confirmation-title" data-en="Only approve a request you started">只批准你主动发起的请求</h2>
+      <div class="guide-endpoint guide-endpoint--primary"><span data-en="Terminal confirmation code">终端验证码</span><output id="cli-code"></output></div>
+      <p data-en="If someone sent you this link or asked you to approve a code, reject it. Approval gives that terminal access to your account for up to 30 days.">如果是别人发来链接、让你批准验证码，请拒绝。批准后，该终端最多可访问你的账户 30 天。</p>
+      <ul id="cli-scopes"></ul>
+      <div class="cli-actions"><button type="button" id="cli-approve" class="language-toggle" disabled data-en="Approve this terminal">批准此终端</button><button type="button" id="cli-deny" class="language-toggle" disabled data-en="Deny">拒绝</button></div>
+    </section>
+    <p id="cli-status" class="guide-note" role="status" aria-live="polite"></p>
+    <a id="cli-service" hidden data-en="Open the account service">前往账户服务</a>
+    <section class="guide-section" aria-labelledby="cli-credentials-title">
+      <h2 id="cli-credentials-title" data-en="Authorized terminals">已授权终端</h2>
+      <p data-en="Revoke a lost or unused terminal here. This does not sign you out of the website or change your favorites.">丢失或不再使用的终端，可在这里撤销。撤销不会退出网页登录，也不会改变自选。</p>
+      <button type="button" id="cli-refresh" class="language-toggle" disabled data-en="Refresh terminals">刷新终端列表</button>
+      <ul id="cli-credentials"></ul>
+    </section>
+  </main>
+  <footer class="foot"><a href="https://github.com/advence-liz/cal" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+  <script type="module" src="cli-approval.js"></script>
+</body>
+</html>

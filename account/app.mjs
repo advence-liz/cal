@@ -5,6 +5,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { fileURLToPath } from 'node:url';
 import { instrumentFor, validInstrumentIds, MAX_FAVORITES, fetchQuotes } from '../market-data.js';
 import { githubRequests } from './github.mjs';
+import { createCliApi, migrateCli } from './cli.mjs';
 
 const validIds = validInstrumentIds;
 let quoteChecks = 0;
@@ -40,6 +41,7 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     const { runMigrations } = await getMigrations(auth.options);
     await runMigrations();
     await pool.query('CREATE TABLE IF NOT EXISTS cal_favorites (user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE, instrument_id TEXT NOT NULL, PRIMARY KEY (user_id, instrument_id))');
+    await migrateCli(pool);
   } finally {
     await lock.query('SELECT pg_advisory_unlock(16501323, 1)').finally(() => lock.release());
   }
@@ -87,6 +89,13 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     catch (error) { next(error); }
     finally { inFlight--; }
   };
+  const setItem = async (req, res, userId) => {
+    if (!fields(req.body, ['id', 'selected']) || !instrumentFor(req.body.id) || typeof req.body.selected !== 'boolean') return res.status(400).json({ error: 'invalid_input' });
+    if (req.body.selected && !(await store.read(userId)).includes(req.body.id)) await verifyInstruments([req.body.id]);
+    res.json({ ids: await store.set(userId, req.body.id, req.body.selected) });
+  };
+  const cli = createCliApi({ pool, origin, limited, store, setItem });
+  app.use('/api/cli', cli.router);
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
     if (req.method !== 'GET' && req.headers.origin !== origin) return res.status(403).json({ error: 'origin' });
@@ -110,7 +119,10 @@ export async function createAccountApp({ pool, origin, secret, github, productio
         catch { return res.status(400).json({ error: 'invalid_input' }); }
         if (callback.origin !== origin || callback.username || callback.password) return res.status(403).json({ error: 'origin' });
         const ids = callback.searchParams.get('import');
-        if (callback.pathname !== '/market.html' || callback.hash || [...callback.searchParams.keys()].some(key => key !== 'import') || callback.searchParams.getAll('import').length > 1 || (ids !== null && !validIds(ids ? ids.split(',') : []))) return res.status(400).json({ error: 'invalid_input' });
+        const marketCallback = callback.pathname === '/market.html' && [...callback.searchParams.keys()].every(key => key === 'import') && callback.searchParams.getAll('import').length <= 1 && (ids === null || validIds(ids ? ids.split(',') : []));
+        const code = callback.searchParams.get('code');
+        const cliCallback = callback.pathname === '/cli.html' && [...callback.searchParams.keys()].every(key => key === 'code') && callback.searchParams.getAll('code').length <= 1 && (code === null || /^[A-F0-9]{5}-[A-F0-9]{5}$/.test(code));
+        if (callback.hash || !(marketCallback || cliCallback)) return res.status(400).json({ error: 'invalid_input' });
         const errorCallback = new URL(callback);
         errorCallback.searchParams.set('login', 'error');
         body = { provider: 'github', callbackURL: callback.href, errorCallbackURL: errorCallback.href };
@@ -145,11 +157,15 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'content_type' });
     next();
   }, express.json({ limit: '4kb', strict: false }));
-  app.post('/api/watchlist/item', signedIn(async (req, res, userId) => {
-    if (!fields(req.body, ['id', 'selected']) || !instrumentFor(req.body.id) || typeof req.body.selected !== 'boolean') return res.status(400).json({ error: 'invalid_input' });
-    if (req.body.selected && !(await store.read(userId)).includes(req.body.id)) await verifyInstruments([req.body.id]);
-    res.json({ ids: await store.set(userId, req.body.id, req.body.selected) });
-  }));
+  app.post('/api/watchlist/item', signedIn(setItem));
+  app.use('/api/account/cli', (req, res, next) => {
+    if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'content_type' });
+    next();
+  }, express.json({ limit: '4kb', strict: false }));
+  app.get('/api/account/cli/approval', signedIn(cli.preview));
+  app.post('/api/account/cli/approval', signedIn(cli.decide));
+  app.get('/api/account/cli/credentials', signedIn(cli.credentials));
+  app.post('/api/account/cli/revoke', signedIn(cli.revoke));
   app.post('/api/watchlist/import', signedIn(async (req, res, userId) => {
     if (!fields(req.body, ['ids']) || !validIds(req.body.ids)) return res.status(400).json({ error: 'invalid_input' });
     const existing = new Set(await store.read(userId));

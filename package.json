@@ -4,8 +4,11 @@
   "type": "module",
   "description": "摸鱼日历 — 静态 PWA、可选账户同步服务与测试脚手架",
   "workspaces": ["mcp"],
+  "bin": { "moyu": "cli/bin.mjs" },
   "scripts": {
-    "test": "node --test server.test.mjs scripts/watchlist.test.mjs account/*.test.mjs && node scripts/run-tests.mjs",
+    "cli": "node cli/bin.mjs",
+    "test:cli": "node --test cli/*.test.mjs account/cli.test.mjs",
+    "test": "node --test server.test.mjs scripts/watchlist.test.mjs cli/*.test.mjs account/*.test.mjs && node scripts/run-tests.mjs",
     "test:account": "node --test server.test.mjs scripts/watchlist.test.mjs account/*.test.mjs",
     "start": "node server.mjs",
     "check:context": "node --test scripts/project-context.test.mjs",
