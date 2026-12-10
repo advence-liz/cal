@@ -15,7 +15,7 @@ try {
 
 function render() {
   document.documentElement.lang = getLanguage();
-  document.title = t('使用指南 · 摸鱼日历', 'Guide · Moyu Calendar');
+  document.title = t('日历、行情、MCP 与 CLI 使用指南 · 摸鱼日历', 'Calendar, markets, MCP and CLI guide · Moyu Calendar');
   for (const [el, zh] of original) el.textContent = t(zh, el.dataset.en);
   for (const [el, zh] of labels) el.setAttribute('aria-label', t(zh, el.dataset.enLabel));
   language.textContent = t('English', '简体中文');

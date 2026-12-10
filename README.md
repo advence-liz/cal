@@ -1,17 +1,28 @@
 # 摸鱼日历
 
-**在网页上看各地假期、算拼假，也可以把同一份假期数据接入 AI 客户端。** 网页还支持调休、工作日计算和农历宜忌。
+**摸鱼日历把多地区假期、工作日计算、多时区时钟和金融自选放在一个轻量网页里，并提供公开只读 MCP 与独立授权 CLI。** 不登录也能查日历和搜索行情；GitHub 登录后可同步个人自选，账户能力不会暴露给公开 MCP。
 
 | 你想做什么 | 入口 |
 | --- | --- |
 | 打开日历 | [GitHub Pages](https://advence-liz.github.io/cal/) · [Render](https://moyu-calendar.onrender.com/) |
+| 了解日历、行情、MCP 与 CLI | [公开使用指南](https://advence-liz.github.io/cal/guide.html) |
 | 让 AI 查假期或算工作日 | [接入只读 MCP](#用-mcp-查假期和算工作日) |
+| 在终端或通过本地 AI 管理个人自选 | [CLI 安装、授权与集成指南](.agents/skills/cal-cli/SKILL.md) |
 | 换电脑、首次开发 | [初始化与安装](.agents/skills/cal-setup/SKILL.md) |
 | 修改与验证功能 | [开发、测试和 UI 验收](.agents/skills/cal-development/SKILL.md) |
 | 发布或回滚 | [GitHub Pages 与 Render](.agents/skills/cal-release/SKILL.md) |
 | 维护假日、宜忌或行情 | [数据与自动任务维护](.agents/skills/cal-maintenance/SKILL.md) |
 
 项目维护知识都在仓库内，AI 从 [CLAUDE.md](CLAUDE.md) 按场景进入；不依赖作者电脑的 memory、个人 skills 或公司 MCP。
+
+## 日历、行情与 AI 接入各有明确边界
+
+| 能力 | 可以做什么 | 使用边界 |
+| --- | --- | --- |
+| 假期与工作日 | 多地区法定假期、调休补班、拼假、区间工作日与前后推算 | 以选择器注明的地区范围和已收录年份为准，不代表全球全覆盖 |
+| 多时区时钟 | 同时对比多个时区，独立于假期地区切换 | 时区不等于假期口径；农历宜忌不代表海外当地假期 |
+| 行情与个人自选 | 搜索股票、ETF，查看指数、贵金属、国债收益率等指标；游客本机自选或 GitHub 云同步 | 报价可能延迟，国债与汇率为日频参考，不是交易或投资建议 |
+| MCP 与 CLI | MCP 查公开日历；CLI 搜索行情并按授权管理云端自选 | 无内置聊天模型；个人写操作需本人明确批准权限 |
 
 ## 两个网页入口都能离线使用
 
@@ -22,6 +33,21 @@
 市场行情页可在「全部行情」中添加或取消品种，再切回「只看自选」。游客自选保存在当前浏览器；云同步使用本项目专属的 GitHub OAuth App 和 Neon PostgreSQL，与公开只读 MCP 共用一个后端进程，但不向 MCP 暴露账户数据，也不与其他项目共用账户数据。首次登录不会自动覆盖或合并，用户可明确导入本机自选；退出后恢复游客列表。
 
 云同步入口由 `account-config.json` 配置，默认 `origin: null` 表示尚未启用；这时网站仍可完整使用本机自选。配置后从两个静态站进入同一个云同步站点登录，不依赖跨站 Cookie。部署与真实 OAuth 验收见 [统一后端与账户发布](.agents/skills/cal-release/SKILL.md#5-日历账户与-mcp-共用一个免费后端按应用隔离工作区)。
+
+## 用 CLI 管理云端自选，AI 调用也遵守同一授权
+
+**CLI 使用独立、可撤销的终端授权，不复制浏览器登录态。** 首次使用需要 Node.js 24、仓库依赖及 macOS 钥匙串或 Linux Secret Service；尚未发布 npm 包，不使用 `npx moyu` 安装。
+
+在当前仓库根目录运行：
+
+```bash
+node cli/bin.mjs --help
+node cli/bin.mjs login --read-only
+node cli/bin.mjs whoami --json
+node cli/bin.mjs watchlist list --json
+```
+
+搜索行情不需登录；添加或移除云端自选需本人批准写权限。可让有本地命令权限的 AI 读取 `cal-cli` skill 后执行，只读请求不获准写入，授权和密码输入仍由本人完成。完整安装、全部命令、JSON/错误码、权限边界和撤销方式统一维护在 [CLI 使用与 AI 集成指南](.agents/skills/cal-cli/SKILL.md)。
 
 ## 用 MCP 查假期和算工作日
 

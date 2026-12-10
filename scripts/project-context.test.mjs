@@ -9,11 +9,11 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const names = ['cal-setup', 'cal-development', 'cal-release', 'cal-maintenance'];
+const names = ['cal-setup', 'cal-development', 'cal-release', 'cal-maintenance', 'cal-cli'];
 const read = path => readFile(resolve(root, path), 'utf8');
 const bodies = names.map(name => `.agents/skills/${name}/SKILL.md`);
 
-test('project entry routes to four complete repository-owned skills', async () => {
+test('project entry routes to complete repository-owned skills', async () => {
   const entry = await read('CLAUDE.md');
   assert.ok(entry.split('\n').length <= 80, 'Keep the always-loaded entry small');
   for (const [index, path] of bodies.entries()) {

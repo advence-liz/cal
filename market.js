@@ -460,7 +460,7 @@ function setupMarket(terminal) {
     renderQuote(feed.state); void renderChart();
   }
   function renderLanguage() {
-    root.lang = getLanguage(); document.title = t('市场行情 | 摸鱼日历', 'Markets | Moyu Calendar');
+    root.lang = getLanguage(); document.title = t('市场行情与股票 ETF 自选 · 摸鱼日历', 'Market quotes, stocks and ETF watchlist · Moyu Calendar');
     for (const [el, name] of labels) el.textContent = t(...name);
     languageButton.textContent = t('English','简体中文'); languageButton.lang = t('en','zh-CN'); select();
   }

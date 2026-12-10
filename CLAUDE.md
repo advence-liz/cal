@@ -6,6 +6,7 @@
 
 | 任务 | 仓库内的权威入口 |
 | --- | --- |
+| 使用 CLI 登录、搜索行情、读写云端自选或让 AI 调用个人能力 | [cal-cli](.agents/skills/cal-cli/SKILL.md) |
 | 换电脑、首次安装、启动失败、检查环境、自维护审计 | [cal-setup](.agents/skills/cal-setup/SKILL.md) |
 | 开发功能、修 bug、跑测试、验证 UI 或 MCP | [cal-development](.agents/skills/cal-development/SKILL.md) |
 | 提交发布、GitHub Pages、Render、上线验证、回滚 | [cal-release](.agents/skills/cal-release/SKILL.md) |

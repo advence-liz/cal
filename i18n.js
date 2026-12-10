@@ -66,5 +66,5 @@ export function translateStatic(root) {
   for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(...staticText[el.dataset.i18n]);
   for (const el of root.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(...staticText[el.dataset.i18nLabel]));
   root.documentElement.lang = language;
-  root.title = t(...staticText.appTitle);
+  root.title = t('摸鱼日历：法定节假日、调休补班、拼假与多时区时钟', 'Moyu Calendar: public holidays, workdays, leave planner and world clocks');
 }
