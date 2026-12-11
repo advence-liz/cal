@@ -6,6 +6,7 @@ import puppeteer from 'puppeteer';
 import { testMarket } from './test-market.mjs';
 import { testClocks } from './test-clocks.mjs';
 import { testDiscovery } from './test-discovery.mjs';
+import { testFriendLinks } from './test-friend-links.mjs';
 
 const PORT = process.env.TEST_PORT || 8080;
 const url = new URL(`http://localhost:${PORT}/tests.html`);
@@ -40,6 +41,13 @@ let allOk = true;
 for (const s of summaries) {
   console.log(s.ok ? '✓' : '✗', s.text);
   if (!s.ok) allOk = false;
+}
+
+try {
+  await testFriendLinks(browser, url);
+} catch (err) {
+  console.error('✗ friend links browser flow', err);
+  allOk = false;
 }
 
 try {
