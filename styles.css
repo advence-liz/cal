@@ -257,6 +257,7 @@ body {
   /* <1360px：双栏，拼假和工具同在右栏（拼假在上） */
   grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
   grid-template-areas:
+    'friends friends'
     'cal leave'
     'cal tools';
   gap: 1.5rem;
@@ -270,7 +271,7 @@ body {
   .main {
     max-width: 1400px;
     grid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 300px);
-    grid-template-areas: 'leave cal tools';
+    grid-template-areas: 'friends friends friends' 'leave cal tools';
     gap: 1rem 1.25rem;
   }
 }
@@ -279,11 +280,40 @@ body {
   .main {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
+      'friends'
       'cal'
       'leave'
       'tools';
   }
 }
+
+.friend-feature {
+  grid-area: friends;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--today);
+  border-radius: 8px;
+}
+.friend-feature__label { color: var(--muted); font-size: 0.85rem; }
+.friend-feature a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--today);
+  text-underline-offset: 0.25em;
+}
+.friend-feature svg { color: var(--today); flex-shrink: 0; }
+.friend-feature a:hover { color: var(--today); }
+.friend-feature a:focus-visible { outline: 2px solid var(--today); outline-offset: 4px; border-radius: 2px; }
 
 .cal-panel,
 .tools,
