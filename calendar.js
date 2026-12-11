@@ -22,42 +22,43 @@ export const ACTIVITIES = [
   { label: '安床', term: '安床' },
 ];
 
-function dowMonFirst(date) {
+function dowMonFirst(date, utc) {
   // Mon=0 ... Sun=6
-  return (date.getDay() + 6) % 7;
+  return ((utc ? date.getUTCDay() : date.getDay()) + 6) % 7;
 }
 
 // Pure grid math, no DOM — returns the 7-wide cell list for a month
 // (includes leading/trailing days from adjacent months to fill the grid).
-export function getMonthCells(year, month) {
-  const first = new Date(year, month - 1, 1);
-  const firstDow = dowMonFirst(first);
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const prevDays = new Date(year, month - 1, 0).getDate();
+export function getMonthCells(year, month, utc = false) {
+  const date = (m, d) => utc ? new Date(Date.UTC(year, m - 1, d)) : new Date(year, m - 1, d);
+  const day = date => utc ? date.getUTCDate() : date.getDate();
+  const firstDow = dowMonFirst(date(month, 1), utc);
+  const daysInMonth = day(date(month + 1, 0));
+  const prevDays = day(date(month, 0));
 
   const cells = [];
   for (let i = firstDow - 1; i >= 0; i--) {
-    cells.push({ date: new Date(year, month - 2, prevDays - i), otherMonth: true });
+    cells.push({ date: date(month - 1, prevDays - i), otherMonth: true });
   }
-  for (let day = 1; day <= daysInMonth; day++) {
-    cells.push({ date: new Date(year, month - 1, day), otherMonth: false });
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ date: date(month, d), otherMonth: false });
   }
   const totalCells = firstDow + daysInMonth;
   const trail = (7 - (totalCells % 7)) % 7;
   for (let i = 1; i <= trail; i++) {
-    cells.push({ date: new Date(year, month, i), otherMonth: true });
+    cells.push({ date: date(month + 1, i), otherMonth: true });
   }
   return cells;
 }
 
 // Pure day lookup: holiday meta + weekday + lunar info for one date.
 // Shared by the grid cell (tooltip/tag) and the tap-to-view detail panel.
-export function describeDay(dateStr, dataStore, { showLunar = true, showChineseFestivals = true, weekendDays } = {}) {
-  const dateObj = parseDate(dateStr);
-  const year = dateObj.getFullYear();
+export function describeDay(dateStr, dataStore, { showLunar = true, showChineseFestivals = true, weekendDays, utc = false } = {}) {
+  const dateObj = parseDate(dateStr, utc);
+  const year = utc ? dateObj.getUTCFullYear() : dateObj.getFullYear();
   const yearMap = dataStore.get(year);
   const meta = yearMap ? yearMap.get(dateStr) : undefined;
-  const dow = dateObj.getDay(); // 0 Sun ... 6 Sat
+  const dow = utc ? dateObj.getUTCDay() : dateObj.getDay(); // 0 Sun ... 6 Sat
 
   // Lunar year range is bounded (1900-2100 in vendor/lunar.js); dates near
   // that edge should degrade to solar-only rather than throw.
@@ -143,13 +144,13 @@ export function renderMonth(year, month, container, dataStore, todayStr, selecte
   }
   container.replaceChildren(...heads);
 
-  for (const { date, otherMonth } of getMonthCells(year, month)) {
+  for (const { date, otherMonth } of getMonthCells(year, month, dayOptions?.utc)) {
     container.appendChild(makeCell(date, otherMonth, dataStore, todayStr, selectedStr, activityTerm, leaveDates, dayOptions));
   }
 }
 
 function makeCell(dateObj, otherMonth, dataStore, todayStr, selectedStr, activityTerm, leaveDates, dayOptions) {
-  const dateStr = formatDate(dateObj);
+  const dateStr = formatDate(dateObj, dayOptions?.utc);
   const info = describeDay(dateStr, dataStore, dayOptions);
   const { meta, weekend, lunarInfo } = info;
 
@@ -181,7 +182,7 @@ function makeCell(dateObj, otherMonth, dataStore, todayStr, selectedStr, activit
 
   const num = document.createElement('span');
   num.className = 'num';
-  num.textContent = dateObj.getDate();
+  num.textContent = dayOptions?.utc ? dateObj.getUTCDate() : dateObj.getDate();
   cell.appendChild(num);
 
   // Tag priority: 法定假/调休班 > 农历节日 > 节气 > 农历日.

@@ -1,12 +1,13 @@
 // Pure workday utilities. No DOM, no I/O. dataStore shape:
 //   Map<year:number, Map<dateStr:'YYYY-MM-DD', {name, isOffDay}>>
 
-export function parseDate(str) {
+export function parseDate(str, utc = false) {
   const [y, m, d] = str.split('-').map(Number);
-  return new Date(y, m - 1, d);
+  return utc ? new Date(Date.UTC(y, m - 1, d)) : new Date(y, m - 1, d);
 }
 
-export function formatDate(date) {
+export function formatDate(date, utc = false) {
+  if (utc) return date.toISOString().slice(0, 10);
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
@@ -14,9 +15,10 @@ export function formatDate(date) {
 }
 
 export function addDays(dateStr, n) {
-  const d = parseDate(dateStr);
-  d.setDate(d.getDate() + n);
-  return formatDate(d);
+  // Civil-day arithmetic must not skip dates when the device timezone jumps.
+  const d = parseDate(dateStr, true);
+  d.setUTCDate(d.getUTCDate() + n);
+  return formatDate(d, true);
 }
 
 function getMeta(dateStr, store) {
@@ -32,7 +34,7 @@ export function isWeekend(dow, weekendDays = [0, 6]) {
 export function isWorkday(dateStr, store, weekendDays) {
   const meta = getMeta(dateStr, store);
   if (meta) return meta.isOffDay === false;
-  return !isWeekend(parseDate(dateStr).getDay(), weekendDays);
+  return !isWeekend(parseDate(dateStr, true).getUTCDay(), weekendDays);
 }
 
 export function countWorkdays(startStr, endStr, store, weekendDays) {
@@ -73,7 +75,7 @@ export function nextHolidays(fromStr, store, count = 2) {
     }
   }
   const daysAway = (dateStr) =>
-    Math.round((parseDate(dateStr) - parseDate(fromStr)) / 86400000);
+    Math.round((parseDate(dateStr, true) - parseDate(fromStr, true)) / 86400000);
   return [...firstByHoliday.values()]
     .map(({ name, date }) => ({ name, date, daysAway: daysAway(date) }))
     .sort((a, b) => a.date.localeCompare(b.date))
