@@ -10,6 +10,7 @@ import { buildStatic } from '../scripts/build-static.mjs';
 import { runCli } from '../cli/app.mjs';
 import { Pool } from 'pg';
 import { createAccountApp } from './app.mjs';
+import { testSite } from './test-site.mjs';
 import { startTestDatabase } from './test-database.mjs';
 
 let database, pool, runtime, server, origin, user, other, cookie, staticDir;
@@ -46,7 +47,7 @@ before(async () => {
   staticDir = await mkdtemp(join(tmpdir(), 'cal-cli-static-'));
   await buildStatic(staticDir);
   runtime = await createAccountApp({ pool, origin, secret, staticDir, github: { clientId: 'test-client', clientSecret: 'test-provider-fixture' }, production: false, verifyInstruments: async ids => { verified.push(...ids); if (ids.includes('usFAKE')) throw Error('Unverified'); } });
-  server.on('request', runtime.app);
+  server.on('request', testSite(runtime.app, staticDir));
   const context = await runtime.auth.$context;
   user = await context.internalAdapter.createUser({ name: 'CLI test user', email: 'cli@example.test', emailVerified: true });
   other = await context.internalAdapter.createUser({ name: 'Other CLI test user', email: 'other-cli@example.test', emailVerified: true });

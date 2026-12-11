@@ -2,7 +2,6 @@ import express from 'express';
 import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders } from 'better-auth/node';
-import { fileURLToPath } from 'node:url';
 import { instrumentFor, validInstrumentIds, MAX_FAVORITES, fetchQuotes } from '../market-data.js';
 import { githubRequests } from './github.mjs';
 import { createCliApi, migrateCli } from './cli.mjs';
@@ -21,11 +20,13 @@ async function verifySecurities(ids) {
 }
 const fields = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
 
-export async function createAccountApp({ pool, origin, secret, github, production = true, staticDir = fileURLToPath(new URL('../dist/', import.meta.url)), verifyInstruments = verifySecurities }) {
+export async function createAccountApp({ pool, origin, webOrigin = origin, secret, github, production = true, verifyInstruments = verifySecurities }) {
   const url = new URL(origin);
   if (url.origin !== origin || !(url.protocol === 'https:' || (!production && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))) || secret.length < 32 || !github?.clientId || !github?.clientSecret) throw Error('Invalid account service configuration');
+  const web = new URL(webOrigin);
+  if (web.origin !== webOrigin || !(web.protocol === 'https:' || (!production && web.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(web.hostname)))) throw Error('Invalid web origin');
   const auth = betterAuth({
-    baseURL: origin, basePath: '/api/auth', secret, database: pool, trustedOrigins: [origin],
+    baseURL: origin, basePath: '/api/auth', secret, database: pool, trustedOrigins: [webOrigin],
     appName: 'Moyu Calendar', telemetry: { enabled: false }, logger: { disabled: true },
     session: { expiresIn: 7 * 86400, updateAge: 86400, cookieCache: { enabled: false } },
     rateLimit: { enabled: true, window: 60, max: 60, storage: 'database', customRules: { '/sign-in/social': { window: 60, max: 12 } } },
@@ -33,7 +34,7 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     socialProviders: { github },
     plugins: [githubRequests()],
     account: { encryptOAuthTokens: true, accountLinking: { enabled: false } },
-    onAPIError: { errorURL: `${origin}/market.html?login=error` },
+    onAPIError: { errorURL: `${webOrigin}/market.html?login=error` },
   });
   const lock = await pool.connect();
   try {
@@ -80,7 +81,14 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     next();
   });
   app.get('/health', (_req, res) => res.json({ ok: true }));
-  app.get('/account-config.json', (_req, res) => res.set('Cache-Control', 'no-store').json({ origin }));
+  app.get('/account-config.json', (_req, res) => res.set('Cache-Control', 'no-store').json({ origin: webOrigin }));
+  // Keep the registered GitHub callback URL, then return to the static origin
+  // before consuming state or setting a session cookie. Both cookies are host-only.
+  if (webOrigin !== origin) app.get('/api/auth/callback/github', (req, res) => {
+    const target = new URL('/api/auth/complete/github', webOrigin);
+    target.search = new URL(req.originalUrl, origin).search;
+    res.set('Cache-Control', 'private, no-store').redirect(302, target.href);
+  });
   let inFlight = 0;
   const limited = handler => async (req, res, next) => {
     if (inFlight >= 8) return res.status(429).json({ error: 'busy' });
@@ -94,16 +102,16 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     if (req.body.selected && !(await store.read(userId)).includes(req.body.id)) await verifyInstruments([req.body.id]);
     res.json({ ids: await store.set(userId, req.body.id, req.body.selected) });
   };
-  const cli = createCliApi({ pool, origin, limited, store, setItem });
+  const cli = createCliApi({ pool, origin: webOrigin, limited, store, setItem });
   app.use('/api/cli', cli.router);
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
-    if (req.method !== 'GET' && req.headers.origin !== origin) return res.status(403).json({ error: 'origin' });
+    if (req.method !== 'GET' && req.headers.origin !== webOrigin) return res.status(403).json({ error: 'origin' });
     next();
   });
   const authPosts = new Set(['/sign-in/social', '/sign-out']);
   app.use('/api/auth', (req, res, next) => {
-    if (!(req.method === 'GET' && req.path === '/callback/github') && !(req.method === 'POST' && authPosts.has(req.path))) return res.status(404).json({ error: 'not_found' });
+    if (!(req.method === 'GET' && (req.path === '/callback/github' || (webOrigin !== origin && req.path === '/complete/github'))) && !(req.method === 'POST' && authPosts.has(req.path))) return res.status(404).json({ error: 'not_found' });
     if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'content_type' });
     next();
   }, express.raw({ type: 'application/json', limit: '4kb' }), limited(async (req, res) => {
@@ -117,7 +125,7 @@ export async function createAccountApp({ pool, origin, secret, github, productio
         let callback;
         try { callback = new URL(body.callbackURL); }
         catch { return res.status(400).json({ error: 'invalid_input' }); }
-        if (callback.origin !== origin || callback.username || callback.password) return res.status(403).json({ error: 'origin' });
+        if (callback.origin !== webOrigin || callback.username || callback.password) return res.status(403).json({ error: 'origin' });
         const ids = callback.searchParams.get('import');
         const marketCallback = callback.pathname === '/market.html' && [...callback.searchParams.keys()].every(key => key === 'import') && callback.searchParams.getAll('import').length <= 1 && (ids === null || validIds(ids ? ids.split(',') : []));
         const code = callback.searchParams.get('code');
@@ -135,7 +143,8 @@ export async function createAccountApp({ pool, origin, secret, github, productio
         await context.internalAdapter.deleteSession(session.session.token);
       }
     }
-    const response = await auth.handler(new Request(`${origin}${req.originalUrl}`, { method: req.method, headers, ...(req.method === 'POST' ? { body: JSON.stringify(body) } : {}) }));
+    const authPath = req.originalUrl.replace(/^\/api\/auth\/complete\/github(?=\?|$)/, '/api/auth/callback/github');
+    const response = await auth.handler(new Request(`${origin}${authPath}`, { method: req.method, headers, ...(req.method === 'POST' ? { body: JSON.stringify(body) } : {}) }));
     for (const [key, value] of response.headers) if (key !== 'set-cookie' && key !== 'cache-control') res.set(key, value);
     const cookies = response.headers.getSetCookie();
     if (cookies.length) res.set('Set-Cookie', cookies);
@@ -173,7 +182,6 @@ export async function createAccountApp({ pool, origin, secret, github, productio
     res.json({ ids: await store.import(userId, req.body.ids) });
   }));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
-  app.use(express.static(staticDir, { dotfiles: 'deny', index: 'index.html', setHeaders: res => res.set('Cache-Control', 'no-cache') }));
   app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   app.use((error, _req, res, _next) => {
     if (res.headersSent) return res.end();

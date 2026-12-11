@@ -1,12 +1,16 @@
 import express from 'express';
 import { createServer as createHttpServer } from 'node:http';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { Pool } from 'pg';
 import { createAccountApp } from './account/app.mjs';
 import { createMcpHandler } from './mcp/server.mjs';
 import { fetchSuggestions } from './market-data.js';
 
-export async function createApp({ accountApp, staticDir = fileURLToPath(new URL('./dist/', import.meta.url)), production = false, search = fetchSuggestions } = {}) {
+export async function createApp({ accountApp, webOrigin, production = false, search = fetchSuggestions } = {}) {
+  if (webOrigin) {
+    const url = new URL(webOrigin);
+    if (url.origin !== webOrigin || !(url.protocol === 'https:' || (!production && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))) throw Error('Invalid web origin');
+  }
   const app = express();
   const mcp = await createMcpHandler();
   app.disable('x-powered-by');
@@ -43,11 +47,17 @@ export async function createApp({ accountApp, staticDir = fileURLToPath(new URL(
     } catch { if (!controller.signal.aborted) res.status(503).json({error:'unavailable'}); }
     finally { searching--; }
   });
+  // Old bookmarks move to the static site; no app shell or asset is served here.
+  if (webOrigin) app.get(['/', '/index.html', '/market.html', '/guide.html', '/cli.html'], (req, res) => {
+    const target = new URL(webOrigin);
+    target.pathname = req.path;
+    target.search = new URL(req.originalUrl, 'http://localhost').search;
+    res.set('Cache-Control', 'no-store').redirect(302, target.href);
+  });
   if (accountApp) app.use(accountApp);
   else {
     app.get('/account-config.json', (_req, res) => res.set('Cache-Control', 'no-store').json({ origin: null }));
     app.use('/api', (_req, res) => res.set('Cache-Control', 'private, no-store').status(503).json({ error: 'unavailable' }));
-    app.use(express.static(staticDir, { dotfiles: 'deny', index: 'index.html', setHeaders: res => res.set('Cache-Control', 'no-cache') }));
     app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
   }
   return app;
@@ -71,6 +81,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   };
   try {
     const origin = process.env.CAL_ACCOUNT_ORIGIN;
+    const webOrigin = process.env.CAL_WEB_ORIGIN;
     const secret = process.env.CAL_AUTH_SECRET;
     const databaseUrl = process.env.CAL_DATABASE_URL;
     const github = { clientId: process.env.CAL_GITHUB_CLIENT_ID, clientSecret: process.env.CAL_GITHUB_CLIENT_SECRET };
@@ -86,9 +97,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } else if (!['127.0.0.1', 'localhost'].includes(connection.hostname)) throw Error('Development requires a local test database');
       pool = new Pool({ connectionString: connection.href, max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000, query_timeout: 6000, idleTimeoutMillis: 10000 });
       pool.on('error', () => console.error('Account database connection unavailable.'));
-      ({ app: accountApp } = await createAccountApp({ pool, origin, secret, production, github }));
+      ({ app: accountApp } = await createAccountApp({ pool, origin, webOrigin, secret, production, github }));
     }
-    server = await createServer({ accountApp, production });
+    server = await createServer({ accountApp, webOrigin, production });
     server.on('error', () => { console.error('Calendar service could not bind its port.'); void stop(1); });
     server.listen(Number(process.env.PORT || 8130), production ? '0.0.0.0' : '127.0.0.1', () => console.log(`Calendar service listening; account ${accountApp ? 'enabled' : 'not configured'}.`));
   } catch {
