@@ -28,11 +28,13 @@
 
 两个站点使用同一套前端和假期数据，不依赖 MCP 后端。首次联网访问并成功缓存后，已缓存的页面和数据可离线使用。
 
+**静态/API 分离的目标契约（新实现待本地与线上验证）：** 日历及 `market.html`、`cli.html` 等网页只由 Render Static Site `moyu-calendar.onrender.com` 与 GitHub Pages 托管；Node `moyu-calendar-mcp.onrender.com` 只提供 `/api/*`、`/mcp`、`/health` 和安全的旧网页跳转，不 serve 静态文件。默认保持免费；后端冷启动不阻塞网页壳，账户 API 调用可等待后端唤醒。部署与验证步骤见 [发布契约](.agents/skills/cal-release/SKILL.md#5-静态站承载网页与同源账户后端只提供-api-与-mcp默认免费)。
+
 ## 自选可本机使用，云同步与 MCP 共用一个后端
 
 市场行情页可在「全部行情」中添加或取消品种，再切回「只看自选」。游客自选保存在当前浏览器；云同步使用本项目专属的 GitHub OAuth App 和 Neon PostgreSQL，与公开只读 MCP 共用一个后端进程，但不向 MCP 暴露账户数据，也不与其他项目共用账户数据。首次登录不会自动覆盖或合并，用户可明确导入本机自选；退出后恢复游客列表。
 
-云同步入口由 `account-config.json` 配置，当前仓库指向统一 Render 账户站点；设为 `origin: null` 可禁用静态站的云同步入口，此时仍可使用本机自选。从两个静态站进入同一个云同步站点登录，不依赖跨站 Cookie。部署与真实 OAuth 验收见 [统一后端与账户发布](.agents/skills/cal-release/SKILL.md#5-日历账户与-mcp-共用一个免费后端按应用隔离工作区)。
+按上述目标契约，`account-config.json` 的 `origin` 应指向 Render 静态站 `https://moyu-calendar.onrender.com`，GitHub Pages 的登录入口也引导到该静态站；设为 `origin: null` 可禁用云同步入口，仍可使用本机自选。Render 静态站将 `/api/*` 同源 rewrite 到后端 `/api/*`，OAuth 状态与会话 HttpOnly Cookie 保留在静态站同源，前端不使用跨站 Cookie。旧后端域名的浏览器登录 Cookie 不迁移，用户需要重新登录；既有 CLI token 与 MCP URL 保留。OAuth 回调、代理与迁移的完整契约和待验项统一见 [账户发布契约](.agents/skills/cal-release/SKILL.md#5-静态站承载网页与同源账户后端只提供-api-与-mcp默认免费)，不代表实现或发布已经完成。
 
 ## 用 CLI 管理云端自选，AI 调用也遵守同一授权
 

@@ -102,20 +102,38 @@ JS
 行情改动要在真实网络逐个切换十二项，检查价格/年化收益率、单位、源时间及五项原生日线；国债核对独立数据日与 BP，黄金核对 CNH 口径和双源失败暂停换算，再验自选持久化、断网与恢复刷新。
 不要把截图成功、模拟数据通过或静态类型检查当作功能已经验收。
 
-## 5. 统一后端同时提供网页、账户与 MCP
+## 5. 网页与 API 分开启动，账户经静态站同源代理
 
-在仓库根安装依赖后，另开终端启动同一个后端：
+**以下是静态/API 分离的目标契约，新实现待本地与线上验证，不是已完成状态。** 生产域名、OAuth 转发与免费部署配置以 [release 第 5 节](../cal-release/SKILL.md#5-静态站承载网页与同源账户后端只提供-api-与-mcp默认免费) 为权威；定位时同时检查 `server.mjs`、`account/`、`render.yaml`、`account-config.json` 与 CLI device 授权入口。
+
+| 进程/入口 | 本地职责与验收边界 |
+| --- | --- |
+| 静态 HTTP 服务 | 提供日历、`market.html`、`cli.html` 等网页；静态产物才运行 `node scripts/build-static.mjs` |
+| Node 后端 | `npm start`；只提供 `/api/*`、`/mcp`、`/health` 和安全旧网页跳转，不依赖 `dist/`，不 serve 静态文件 |
+| 本地同源代理 | OAuth/账户联调时，将静态 origin 的 `/api/*` rewrite 到后端并保留 query、Cookie 与 Set-Cookie；只起普通静态 HTTP 服务不能验证这条链路 |
+
+在已安装依赖的 worktree 根目录另开终端启动后端，不先构建静态文件：
 
 ```bash
-node scripts/build-static.mjs
 npm start
 ```
 
-默认端口为 8130，可用 `PORT` 改端口；开发绑定 loopback，生产绑定 `0.0.0.0`。未配置任何 `CAL_*` 账户参数时只提供游客网页与公开只读 MCP；仅配置一部分参数会拒绝启动，不静默禁用认证。
+默认端口为 8130，可用 `PORT` 改端口；开发绑定 loopback，生产绑定 `0.0.0.0`。未配置账户参数时目标是只提供公开 API/MCP 与健康检查，不提供游客网页；部分账户配置应拒绝启动，不静默禁用认证。账户联调需完整配置账户参数，并将 `CAL_ACCOUNT_ORIGIN`、`CAL_WEB_ORIGIN` 分别设为实际本地回调 origin 与静态代理 origin；不要将本地地址写入生产 OAuth App。
 
-用实际端口访问 `/health`、`/market.html` 和 `/mcp`；MCP 只接受无浏览器 Origin 的原生客户端请求，GET 返回 405 不等于故障。账户 API 的会话与 Origin 规则独立，公开 MCP 不获得账户数据访问权限。
+实现后先补失败测试，再执行受影响 suite 与 HTTP 探针（以下命令不是通过证据）：
 
-`npm start --prefix mcp` 仍可单独调试工具，默认端口 10000；它不是额外的生产部署目标。测试默认命令以根目录与 `mcp/package.json` 为准；Cloudflare Worker 兼容文件不表示本次需要发布 Worker。
+```bash
+node --test server.test.mjs account/*.test.mjs cli/*.test.mjs
+curl -i --max-time 15 http://localhost:8130/health
+curl -I --max-time 15 http://localhost:8130/market.html
+curl -I --max-time 15 http://localhost:8130/cli.html
+curl -I --max-time 15 http://localhost:8130/styles.css
+curl -i --max-time 15 'http://localhost:8130/api/auth/callback/github?code=probe&state=probe'
+```
+
+旧网页路径只允许跳到配置的静态 origin，不能返回 HTML；静态资源路径不能返回后端文件。回调探针只验安全 302 与 query 保留，不能证明 OAuth 成功。测试需覆盖外部 redirect/协议相对地址/路径穿越拒绝、`/api/auth/complete/github` 进入标准 callback handler、无效 state 拒绝，以及静态同源的状态/会话 HttpOnly Cookie。还需通过本地代理浏览器验证登录、同步、退出和 CLI `verification_uri` 指向静态 `/cli.html`；停掉或延迟后端时网页壳仍应可加载，账户请求可显示等待/失败状态。普通静态服务截图或测试签名会话不代表这些验收通过。
+
+MCP 只接受无浏览器 Origin 的原生客户端请求，GET 返回 405 不等于故障。账户 API 的会话与 Origin 规则独立，公开 MCP 不获得账户数据访问权限。`npm start --prefix mcp` 仍可单独调试工具，默认端口 10000；它不是额外的生产部署目标。测试默认命令以根目录与 `mcp/package.json` 为准；Cloudflare Worker 兼容文件不表示本次需要发布 Worker。
 
 ## 小红书小工具独立打包，不混入网站产物
 

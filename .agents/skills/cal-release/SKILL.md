@@ -29,11 +29,11 @@ GitHub CLI 返回无权限时，在新电脑使用有权限的账号登录后重
 | 目标 | 源码中的构建入口 | 验收边界 |
 | --- | --- | --- |
 | GitHub Pages 网页 | 查询实际 Pages 设置；网页本身零打包 | 目标提交的 Pages 部署 + 公开网页 |
-| Render 静态备用站 `moyu-calendar` | `render.yaml`：静态构建脚本 → `dist/` | 静态服务的 live 提交 + 公开网页 |
-| Render 统一后端 `moyu-calendar-mcp` | `render.yaml`：根目录 workspace 安装 → 静态包 → `npm start` | `/health` + `/mcp` 工具调用；启用账户时另验真实 OAuth |
+| Render 静态站 `moyu-calendar` | 静态构建脚本 → `dist/`；`/api/*` 同源 rewrite 到后端 | 静态服务的 live 提交 + 公开网页 + 同源账户代理 |
+| Render API/MCP 后端 `moyu-calendar-mcp` | 根目录 `npm ci --omit=dev` → `npm start`，不构建静态包 | `/health` + `/mcp` 工具调用 + 安全旧网页跳转；启用账户时另验真实 OAuth |
 
 公开站点和 MCP 地址以 [README](../../../README.md) 为索引。
-静态网页不依赖后端，但统一后端也托管云同步网页；发布前端运行时代码、账户、MCP 或假期快照时，同时核对静态站和统一后端版本，不能只更新两个静态入口。`mcp/wrangler.jsonc` 是 Worker 兼容/benchmark 配置，不是当前生产 MCP 目标。
+上表是静态/API 分离的目标契约，`render.yaml`、服务实际配置与新实现待本地和线上验证，不能据此宣布已完成。网页（含 `market.html`、`cli.html`）只在两个静态入口托管，后端不 serve 静态文件。前端运行时代码只需核对两个静态目标；账户、MCP、代理契约或前后端共用假期快照变化时，另核对受影响后端版本，静态发布不代表后端已更新。`mcp/wrangler.jsonc` 是 Worker 兼容/benchmark 配置，不是当前生产 MCP 目标。
 
 ## 2. 核对基线、通过测试后再提交和建 PR
 
@@ -102,7 +102,7 @@ render deploys list "$SERVICE_ID" --output json --confirm
 ```
 
 确认目标部署 `status == live` 且 `commit.id == MERGED_SHA`；构建失败先查日志，不关闭检查绕过失败。
-MCP 代码或其假期快照确需上线时，单独核对并发布 MCP 服务；数据在进程启动时加载，静态站更新不代表 MCP 数据更新。
+账户/API、MCP 代码或其假期快照确需上线时，单独核对并发布 API/MCP 后端；代理或 OAuth 分离变更还需同步核对静态站配置。数据在进程启动时加载，静态站更新不代表后端代码或数据更新。
 
 ## 4. 用公开页面与实际功能作最终验收
 
@@ -116,17 +116,62 @@ MCP 代码或其假期快照确需上线时，单独核对并发布 MCP 服务�
 
 报告 PR、完整合并 SHA、各目标部署结果、实际访问地址、已验/未验项；未验证成功的目标明确保留为未完成。
 
-## 5. 日历账户与 MCP 共用一个免费后端，按应用隔离工作区
+## 5. 静态站承载网页与同源账户，后端只提供 API 与 MCP，默认免费
 
-根 `render.yaml` 只声明一个静态站和一个统一 Node 后端；账户 API、网页与 `/mcp` 共用监听端口，不另建账户实例。`moyu-calendar-mcp` 保留原服务名以避免更换已公布的 MCP 地址；数据库使用专属 Neon 项目 `quiet-sea-31333872`（`moyu-calendar`），数据库 `calendar`、角色 `calendar_owner`，新加坡 PostgreSQL 16，不复用其他应用的账号表或密钥。
+**本节是静态/API 分离的发布契约；新实现、Blueprint 与控制台配置仍待本地及线上验证，不是已部署或已验收声明。** 网页壳与后端冷启动解耦，账户 API 可等待；不新增付费资源或第二个账户实例。`moyu-calendar-mcp` 保留原服务名与 MCP URL，账户和公开 MCP 仍共用一个 Node 进程。数据库使用专属 Neon 项目 `quiet-sea-31333872`（`moyu-calendar`），数据库 `calendar`、角色 `calendar_owner`，新加坡 PostgreSQL 16，不复用其他应用的账号表或密钥。
 
-1. 按应用分配 Render workspace，日历前端与统一后端归在一起，其他应用归另一个 workspace。部署前核对实际 Hobby/Free 套餐及免费时数；同工作区免费 Web 实例共享额度，静态站不消耗该实例时数。CLI 不支持创建工作区时由用户在控制台创建，再用 CLI 配置服务。跨工作区不能直接转移服务，需要重建并处理地址、回调、前端 API/代理和环境变量，先验新服务再切换、停用旧服务。
-2. 统一构建命令为 `npm ci --omit=dev && node scripts/build-static.mjs`，启动为 `npm start`，`NODE_ENV=production`，Node 版本以 Blueprint 为准。后端安装使用根锁文件与 MCP workspace，不需要额外安装或启动第二个进程。
-3. 未配置任何账户参数时，后端先提供游客网页与公开 MCP，`/account-config.json` 返回 `origin: null`；部分账户配置会使启动失败。启用账户前注册日历专属 GitHub OAuth App，回调填写统一后端实际 HTTPS origin 加 `/api/auth/callback/github`，只使用 `read:user`、`user:email`，不申请仓库权限。
-4. 一次配齐 `CAL_ACCOUNT_ORIGIN`、`CAL_DATABASE_URL`、`CAL_AUTH_SECRET`、`CAL_GITHUB_CLIENT_ID`、`CAL_GITHUB_CLIENT_SECRET`，通过平台凭据管理保存，不写 dotenv、命令参数、仓库或日志。Neon 使用非 pooled 连接以满足启动迁移的会话级锁；生产强制 TLS 证书校验。不要复用其他应用的 OAuth App 或凭据。
-5. 确认目标提交成为 live，验证 `/health`、网页与实际 MCP 工具调用；账户参数配齐后另验真实 GitHub 授权、返回页面、两台浏览器增删与刷新同步、显式导入、会话过期和退出。真实 OAuth 通过后再把静态 `account-config.json` 的 `origin` 设为统一后端实际 origin，按本文发布两个静态入口；测试会话不代表真实 OAuth 已验。
+| 目标 | 路由与构建契约 |
+| --- | --- |
+| GitHub Pages | 托管网页；`account-config.json` 引导登录到 Render 静态站，不跨域读取云端列表 |
+| Render Static Site `https://moyu-calendar.onrender.com` | 托管全部网页（含 `market.html`、`cli.html`）；构建 `node scripts/build-static.mjs`，发布 `dist/`；将 `/api/*` **rewrite** 到 `https://moyu-calendar-mcp.onrender.com/api/*`，不是浏览器 redirect |
+| Node `https://moyu-calendar-mcp.onrender.com` | 只提供 `/api/*`、`/mcp`、`/health` 和安全旧网页跳转，不 serve 静态文件；构建仅 `npm ci --omit=dev`，不再运行 build-static；启动 `npm start` |
 
-公开 MCP 保持无账户访问权限，拒绝浏览器 Origin；账户 API 单独验证同源请求与 HttpOnly 会话。静态站只引导用户进入统一后端站点登录，可带品种 ID 供明确导入，不后台跨域读取云端列表。游客自选存 localStorage，云端自选不落入游客缓存；`/api/`、账户配置及 private/no-store 响应不进入 Service Worker 缓存。两个静态日历入口仍可独立离线使用；合并进程意味着账户与 MCP 共用重启、内存和启动故障边界。
+### OAuth 保留原注册回调，Cookie 落在静态站同源
+
+```text
+Render 静态站 /api/auth/* ──同源 rewrite──> Node 账户 API
+  └─发起 GitHub 授权，状态 HttpOnly Cookie 属于静态站 origin
+GitHub ──原注册回调──> Node /api/auth/callback/github?…
+Node ──安全 302，保留 query──> 静态站 /api/auth/complete/github?…
+静态站 ──同源 rewrite，携带状态 Cookie──> Node /api/auth/complete/github
+Node ──调用标准 callback handler──> 校验状态、完成授权、设置会话
+静态站代理响应 ──Set-Cookie──> 浏览器静态站同源 HttpOnly 会话
+```
+
+原后端 callback 只安全转发 query 到固定配置的静态 origin；不在原后端域名消费状态或设置新的登录会话。`complete` 路由经静态代理到达后端后调用标准 callback handler，不绕过 state 校验。代理需保留 query、Cookie、Set-Cookie 和响应状态；不得把 Cookie 的 Domain 或最终页面 Location 指回后端，也不能允许 query 控制任意跳转目的地。前端只从静态站同源调用账户 API，不依赖跨站 Cookie。
+
+1. 按应用分配 Render workspace，日历静态站与 API/MCP 后端归在一起，其他应用归另一个 workspace。部署前核对实际 Hobby/Free 套餐及免费时数；同工作区免费 Web 实例共享额度，静态站不消耗该实例时数。CLI 不支持创建工作区时由用户在控制台创建，再用 CLI 配置服务。跨工作区不能直接转移服务，需要重建并处理地址、回调、前端代理和环境变量，先验新服务再切换、停用旧服务。
+2. 对照上表更新并核对 Blueprint 与实际服务：后端 `NODE_ENV=production`，Node 版本以 Blueprint 为准，安装使用根锁文件与 MCP workspace，不额外安装或启动第二个进程。静态 `/api/*` rewrite 应优先于页面兜底规则；核实 Render 实际代理行为，不把声明配置当成功证据。
+3. 未配置账户参数时，后端目标是公开 API/MCP 与健康检查，不托管游客网页；静态 `account-config.json` 可设 `origin: null` 禁用云同步。部分账户配置应使启动失败。启用账户使用日历专属 GitHub OAuth App，只申请 `read:user`、`user:email`，不申请仓库权限；注册回调仍为 `https://moyu-calendar-mcp.onrender.com/api/auth/callback/github`，不改到静态站。
+4. 保留 `CAL_ACCOUNT_ORIGIN=https://moyu-calendar-mcp.onrender.com`，新增 `CAL_WEB_ORIGIN=https://moyu-calendar.onrender.com`；一次配齐 `CAL_DATABASE_URL`、`CAL_AUTH_SECRET`、`CAL_GITHUB_CLIENT_ID`、`CAL_GITHUB_CLIENT_SECRET`，通过平台凭据管理保存，不写 dotenv、密钥命令参数、仓库或日志。Neon 使用非 pooled 连接以满足启动迁移的会话级锁；生产强制 TLS 证书校验。不轮换既有 CLI token 所依赖的密钥或数据库，以保留既有授权。
+5. 两个静态入口的 `account-config.json` 目标为 `{"origin":"https://moyu-calendar.onrender.com"}`，所以 GitHub Pages 登录也进入 Render 静态站；CLI device `verification_uri` 目标为 `https://moyu-calendar.onrender.com/cli.html`。先通过本地测试，再按授权部署静态站与受影响后端，确认目标 live 后执行下面的真实验收，失败或未验不能宣布迁移完成。
+
+### HTTP 探针与浏览器验收都通过后，才算发布完成
+
+以下命令仅为待执行的线上探针；超时覆盖免费后端冷启动，不跟随回调跳转，也不使用真实授权 code：
+
+```bash
+curl -i --max-time 120 https://moyu-calendar-mcp.onrender.com/health
+curl -I --max-time 30 https://moyu-calendar.onrender.com/market.html
+curl -I --max-time 30 https://moyu-calendar.onrender.com/cli.html
+curl -i --max-time 30 https://moyu-calendar.onrender.com/account-config.json
+curl -i --max-time 30 https://advence-liz.github.io/cal/account-config.json
+curl -I --max-time 120 https://moyu-calendar-mcp.onrender.com/market.html
+curl -I --max-time 120 https://moyu-calendar-mcp.onrender.com/cli.html
+curl -I --max-time 120 https://moyu-calendar-mcp.onrender.com/styles.css
+curl -i --max-time 120 'https://moyu-calendar-mcp.onrender.com/api/auth/callback/github?code=probe&state=probe'
+curl -i --max-time 120 'https://moyu-calendar.onrender.com/api/auth/complete/github?code=probe&state=probe'
+```
+
+| 待验项 | 通过判据 |
+| --- | --- |
+| 静态与后端边界 | 两个静态入口的网页/关键文件来自目标提交；后端旧网页只安全跳到静态站，资源请求不返回文件；未知路径、路径穿越及外部跳转输入不泄漏文件或形成开放重定向 |
+| 同源代理与回调 | 后端 callback 返回 302 到固定静态 `/api/auth/complete/github` 且保留 query；静态 complete 到达标准 handler，无效 state 被拒绝，不被静态 fallback 返回 HTML；探针不等于真实 OAuth 通过 |
+| 真实 OAuth 与账户 | 从两个入口登录并回到静态页面，检查状态/会话 HttpOnly Cookie 及账户请求均为静态同源；两台浏览器增删、刷新同步、显式导入、会话过期和退出通过 |
+| 冷启动隔离 | 后端闲置冷启动或本地故障模拟时网页壳不等待 Node；账户调用可等待并有失败反馈，不把后端健康检查当网页加载前置 |
+| 兼容性与 CLI/MCP | 旧后端浏览器 Cookie 不迁移，明确提示需重登；既有 CLI token 仍能调用，新 device 授权链接进入静态 `/cli.html`；原 MCP URL 通过原生客户端实际工具调用 |
+
+公开 MCP 保持无账户访问权限，拒绝浏览器 Origin；账户 API 单独验证同源请求与 HttpOnly 会话。游客自选存 localStorage，云端自选不落入游客缓存；`/api/`、账户配置及 private/no-store 响应不进入 Service Worker 缓存。两个静态日历入口仍可独立离线使用；账户与 MCP 共用重启、内存和启动故障边界，但不再阻塞静态网页壳。
 
 ## 6. 回滚通过新的提交恢复行为，保持缓存版本前进
 

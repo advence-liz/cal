@@ -5,17 +5,23 @@ services:
     buildCommand: node scripts/build-static.mjs
     staticPublishPath: ./dist
     autoDeployTrigger: checksPass
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://moyu-calendar-mcp.onrender.com/api/*
 
   - type: web
     name: moyu-calendar-mcp
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm ci --omit=dev && node scripts/build-static.mjs
+    buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /health
     autoDeployTrigger: checksPass
     envVars:
+      - key: CAL_WEB_ORIGIN
+        value: https://moyu-calendar.onrender.com
       - key: NODE_VERSION
         value: 24.22.1
       - key: NODE_ENV

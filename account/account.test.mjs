@@ -10,6 +10,7 @@ import { buildStatic } from '../scripts/build-static.mjs';
 import { Pool } from 'pg';
 import { createAccountApp } from './app.mjs';
 import { createApp } from '../server.mjs';
+import { testSite } from './test-site.mjs';
 import { startTestDatabase } from './test-database.mjs';
 import { MAX_FAVORITES } from '../market-data.js';
 import { discoveryQuotes } from '../scripts/test-discovery.mjs';
@@ -35,7 +36,7 @@ before(async () => {
   staticDir = await mkdtemp(join(tmpdir(), 'cal-account-static-'));
   await buildStatic(staticDir);
   runtime = await createAccountApp({ pool, origin: base, secret, github: { clientId: 'local-test-client', clientSecret: 'local-test-provider-value' }, production: false, staticDir, verifyInstruments });
-  server.on('request', await createApp({ accountApp: runtime.app, staticDir }));
+  server.on('request', testSite(await createApp({ accountApp: runtime.app }), staticDir));
   const context = await runtime.auth.$context;
   user = await context.internalAdapter.createUser({ name: 'First test user', email: 'first@example.test', emailVerified: true, image: avatarUrl });
   other = await context.internalAdapter.createUser({ name: 'Second test user', email: 'second@example.test', emailVerified: true });

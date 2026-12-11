@@ -10,7 +10,7 @@ import { buildStatic } from './scripts/build-static.mjs';
 
 const accountKeys = ['CAL_ACCOUNT_ORIGIN', 'CAL_AUTH_SECRET', 'CAL_DATABASE_URL', 'CAL_GITHUB_CLIENT_ID', 'CAL_GITHUB_CLIENT_SECRET'];
 
-test('unconfigured account service still serves public MCP and static guest pages on one listener', async t => {
+test('API-only backend never serves static pages, even when a static directory exists', async t => {
   const staticDir = await mkdtemp(join(tmpdir(), 'cal-unified-static-'));
   t.after(() => rm(staticDir, { recursive: true, force: true }));
   await buildStatic(staticDir);
@@ -19,9 +19,11 @@ test('unconfigured account service still serves public MCP and static guest page
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const page = await fetch(`${base}/market.html`);
-  assert.equal(page.status, 200);
-  assert.match(await page.text(), /watchlist/u);
+  for (const path of ['/', '/index.html', '/market.html', '/cli.html', '/app.js', '/service-worker.js', '/data/holidays-2026.json']) {
+    const page = await fetch(`${base}${path}`);
+    assert.equal(page.status, 404, path);
+    assert.deepEqual(await page.json(), { error: 'not_found' }, path);
+  }
   const health = await fetch(`${base}/health`);
   assert.equal(health.status, 200);
   assert.equal(health.headers.get('strict-transport-security'), 'max-age=31536000');

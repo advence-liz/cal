@@ -114,7 +114,8 @@ export async function runCli(args, { env = process.env, fetcher = fetch, credent
       const flow = await request('/api/cli/device', { scopes });
       let verification;
       try { verification = new URL(flow.verification_uri); } catch { throw failure('unavailable'); }
-      if (verification.origin !== origin || verification.pathname !== '/cli.html' || verification.username || verification.password || verification.hash || verification.search !== `?code=${flow.user_code}` || !/^[A-F0-9]{5}-[A-F0-9]{5}$/.test(flow.user_code) || !/^[A-Za-z0-9_-]{43}$/.test(flow.device_code) || flow.interval !== 5 || flow.expires_in !== 600) throw failure('unavailable');
+      const pairedStatic = origin === defaultServer && verification.origin === 'https://moyu-calendar.onrender.com';
+      if ((!pairedStatic && verification.origin !== origin) || verification.pathname !== '/cli.html' || verification.username || verification.password || verification.hash || verification.search !== `?code=${flow.user_code}` || !/^[A-F0-9]{5}-[A-F0-9]{5}$/.test(flow.user_code) || !/^[A-Za-z0-9_-]{43}$/.test(flow.device_code) || flow.interval !== 5 || flow.expires_in !== 600) throw failure('unavailable');
       stderr(machine ? `${JSON.stringify({ event: 'authorization_required', url: verification.href, code: flow.user_code })}\n` : `Open ${verification.href}\nConfirm code ${flow.user_code} in your signed-in browser. Never approve a code you did not request.\n`);
       if (!values['no-open']) open(verification.href);
       const deadline = Date.now() + 600000;

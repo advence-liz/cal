@@ -205,7 +205,10 @@ test('Render uses one calendar backend for MCP and optional accounts', async () 
   const blueprint = await read('render.yaml');
   assert.equal((blueprint.match(/runtime: node/gu) ?? []).length, 1);
   assert.equal((blueprint.match(/autoDeployTrigger: checksPass/gu) ?? []).length, 2);
-  assert.match(blueprint, /buildCommand: npm ci --omit=dev && node scripts\/build-static\.mjs/u);
+  assert.match(blueprint, /buildCommand: npm ci --omit=dev\n/u);
+  assert.doesNotMatch(blueprint, /npm ci --omit=dev && node scripts\/build-static/u);
+  assert.match(blueprint, /source: \/api\/\*\s+destination: https:\/\/moyu-calendar-mcp\.onrender\.com\/api\/\*/u);
+  assert.match(blueprint, /key: CAL_WEB_ORIGIN\s+value: https:\/\/moyu-calendar\.onrender\.com/u);
   assert.match(blueprint, /startCommand: npm start/u);
   const pkg = JSON.parse(await read('package.json'));
   assert.deepEqual(pkg.workspaces, ['mcp']);
