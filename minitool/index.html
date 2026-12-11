@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>摸鱼日历</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./lunar.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <h1><img src="./icon.svg" alt="" width="24" height="24">摸鱼日历</h1>
+      <button id="theme" type="button" aria-label="切换深色模式">深色</button>
+    </header>
+    <p class="intro">清爽看日期，顺手安排下一次休息。</p>
+    <section class="calendar-panel" aria-label="月历">
+      <div class="month-nav">
+        <button id="previous" type="button" aria-label="上月">‹</button>
+        <label class="month-label"><span class="sr-only">选择月份</span><input id="month" type="month" min="1901-01" max="2099-12" aria-label="选择月份"></label>
+        <button id="next" type="button" aria-label="下月">›</button>
+        <button id="today" type="button">今天</button>
+      </div>
+      <div id="calendar" class="calendar" aria-label="月历日期">
+        <div class="cal-head" data-weekday="1">一</div><div class="cal-head" data-weekday="2">二</div><div class="cal-head" data-weekday="3">三</div><div class="cal-head" data-weekday="4">四</div><div class="cal-head" data-weekday="5">五</div><div class="cal-head" data-weekday="6">六</div><div class="cal-head" data-weekday="0">日</div>
+      </div>
+      <p class="legend"><span class="holiday-key">假期</span><span class="makeup-key">补班</span><span class="leave-key">斜纹为建议请假</span></p>
+      <div id="day-detail" class="day-detail" aria-live="polite"></div>
+      <p id="month-warning" class="warning" role="status"></p>
+    </section>
+    <section class="tools" aria-label="工作日工具">
+      <form id="range-form" novalidate>
+        <h2>这段时间，上几天班？</h2>
+        <p class="hint">包含起止两天，按中国大陆假期与调休计算。</p>
+        <div class="fields"><label>起始日期<input id="start" type="date" min="1901-01-01" max="2099-12-31" required></label><label>结束日期<input id="end" type="date" min="1901-01-01" max="2099-12-31" required></label></div>
+        <button type="submit" class="primary">计算工作日</button>
+        <output id="range-result" aria-live="polite"></output>
+      </form>
+      <form id="shift-form" novalidate>
+        <h2>N 个工作日后是哪天？</h2>
+        <p class="hint">从次日开始数；负数往前推，0 返回当天。</p>
+        <div class="fields"><label>从这一天<input id="shift-start" type="date" min="1901-01-01" max="2099-12-31" required></label><label>工作日数<input id="offset" type="number" min="-2600" max="2600" step="1" value="5" inputmode="numeric" required></label></div>
+        <button type="submit" class="primary">推算日期</button>
+        <output id="shift-result" aria-live="polite"></output>
+      </form>
+    </section>
+    <section class="leave-panel" aria-labelledby="leave-title">
+      <div class="section-title"><h2 id="leave-title">下一次，怎么拼假？</h2><label>最多请几天<select id="leave-budget"><option value="3">3 天</option><option value="5" selected>5 天</option><option value="10">10 天</option></select></label></div>
+      <p class="hint">从今天起，最多查看未来 400 天；仅推荐已收录假期的日期。</p>
+      <div id="plans"></div>
+      <p id="plan-status" role="status"></p>
+      <button id="clear-plan" type="button" hidden>清除月历标注</button>
+    </section>
+    <footer><p id="coverage"></p><p>假期来源：国务院办公厅口径（holiday-cn 快照）。离线版不联网更新，不含行情、登录和云同步；拼假请结合实际排班。</p></footer>
+  </main>
+</body>
+</html>

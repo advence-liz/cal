@@ -23,7 +23,7 @@ export function yearsInRange(fromDate, horizonDays = DEFAULT_HORIZON_DAYS) {
 export function coveredDays(fromDate, horizonDays, store) {
   for (const year of yearsInRange(fromDate, horizonDays)) {
     if (!store.has(year)) {
-      return Math.max(0, Math.round((parseDate(`${year}-01-01`) - parseDate(fromDate)) / 86400000));
+      return Math.max(0, Math.round((parseDate(`${year}-01-01`, true) - parseDate(fromDate, true)) / 86400000));
     }
   }
   return horizonDays;
@@ -34,7 +34,7 @@ function dayInfo(dataStore, dateStr, weekendDays) {
   const yearMap = dataStore.get(year);
   const meta = yearMap ? yearMap.get(dateStr) : undefined;
   if (meta) return { off: meta.isOffDay, name: meta.isOffDay ? meta.name : null };
-  const dow = parseDate(dateStr).getDay();
+  const dow = parseDate(dateStr, true).getUTCDay();
   return { off: isWeekend(dow, weekendDays), name: null };
 }
 
@@ -120,7 +120,7 @@ export function groupDateRanges(dates) {
 }
 
 function daysBetweenInclusive(start, end) {
-  return Math.round((parseDate(end) - parseDate(start)) / 86400000) + 1;
+  return Math.round((parseDate(end, true) - parseDate(start, true)) / 86400000) + 1;
 }
 
 function reconstructPlan(segments, coreIdx, option) {
