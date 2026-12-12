@@ -28,17 +28,16 @@ test('static output preserves the existing PWA without publishing backend code o
     assert.match(home, /href="guide\.html"[^>]*data-i18n="guideLink"/);
     const guide = await readFile(join(dest, 'guide.html'), 'utf8');
     const market = await readFile(join(dest, 'market.html'), 'utf8');
-    for (const [path, html] of [['index.html', home], ['guide.html', guide], ['market.html', market]]) {
-      const repositoryLink = path === 'index.html'
-        ? /<footer\b[^>]*>[\s\S]*?<a href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">☆ <\/span><span data-i18n="githubStar">GitHub · 点个 Star<\/span><\/a>[\s\S]*?<\/footer>/
-        : /<footer\b[^>]*>[\s\S]*?<a href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer">GitHub<\/a>[\s\S]*?<\/footer>/;
-      assert.match(html, repositoryLink, `${path} must link to the project repository in its footer`);
+    assert.equal((home.match(/href="https:\/\/github\.com\/advence-liz\/cal"/g) || []).length, 1, 'Home must contain one repository entry');
+    assert.match(home, /<a class="friend-feature__star" href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer"/);
+    for (const [path, html] of [['guide.html', guide], ['market.html', market]]) {
+      assert.match(html, /<footer\b[^>]*>[\s\S]*?<a href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer">GitHub<\/a>[\s\S]*?<\/footer>/, `${path} must keep its existing footer repository link`);
     }
     for (const [path, html] of [['index.html', home], ['market.html', market]]) {
       const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
       assert.match(policy, /(?:^|;\s*)img-src 'self' https:\/\/avatars\.githubusercontent\.com(?:;|$)/, `${path} must allow only same-origin images and official GitHub avatars`);
       assert.match(policy, /(?:^|;\s*)default-src 'self'(?:;|$)/);
-      assert.match(html, /<header\b[^>]*class="[^"]*topbar[^"]*"[^>]*>[\s\S]*?<a\b[^>]*href="https:\/\/github\.com\/advence-liz\/cal"[^>]*>GitHub<\/a>[\s\S]*?<\/header>/, `${path} must expose the repository in its top navigation`);
+      if (path === 'market.html') assert.match(html, /<header\b[^>]*class="[^"]*topbar[^"]*"[^>]*>[\s\S]*?<a\b[^>]*href="https:\/\/github\.com\/advence-liz\/cal"[^>]*>GitHub<\/a>[\s\S]*?<\/header>/, 'Market keeps its original top navigation repository entry');
     }
     assert.match(guide, /href="\.\/"/);
     assert.match(guide, /id="site"/);
