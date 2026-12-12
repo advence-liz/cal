@@ -29,7 +29,8 @@ test('static output preserves the existing PWA without publishing backend code o
     const guide = await readFile(join(dest, 'guide.html'), 'utf8');
     const market = await readFile(join(dest, 'market.html'), 'utf8');
     assert.equal((home.match(/href="https:\/\/github\.com\/advence-liz\/cal"/g) || []).length, 1, 'Home must contain one repository entry');
-    assert.match(home, /<a class="friend-feature__star" href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer"/);
+    assert.match(home, /<footer\b[^>]*>[\s\S]*?<a class="footer-star" href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer"/);
+    assert.ok(!home.includes('class="friend-feature"'), 'Home has no first-screen promotional strip');
     for (const [path, html] of [['guide.html', guide], ['market.html', market]]) {
       assert.match(html, /<footer\b[^>]*>[\s\S]*?<a href="https:\/\/github\.com\/advence-liz\/cal" target="_blank" rel="noopener noreferrer">GitHub<\/a>[\s\S]*?<\/footer>/, `${path} must keep its existing footer repository link`);
     }

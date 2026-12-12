@@ -42,8 +42,6 @@ const staticText = {
   appTitle: ['摸鱼日历', 'Moyu Calendar'], regionTitle: ['假期地区', 'Holiday region'],
   guideLink: ['使用指南', 'Guide'],
   githubStar: ['GitHub · 点个 Star', 'Star on GitHub'],
-  githubStarShort: ['Star', 'Star'],
-  githubStarHint: ['在 GitHub 给项目点个 Star', 'Star this project on GitHub'],
   friendLinks: ['友情链接：', 'Friend links:'],
   flightFriendLink: ['海航随心分分析工具', 'Hainan Airlines Suixinfen analysis tool'],
   regionCN: ['中国大陆', 'Mainland China'], regionUS: ['美国联邦', 'US Federal'], regionSG: ['新加坡', 'Singapore'],
