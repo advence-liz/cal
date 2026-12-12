@@ -7,6 +7,11 @@ export async function testFriendLinks(browser, base) {
     await page.setRequestInterception(true);
     page.on('request', request => new URL(request.url()).origin === base.origin ? request.continue() : request.abort());
     await page.goto(new URL('index.html', base).href, { waitUntil: 'domcontentloaded' });
+    const starLinks = 'a[href="https://github.com/advence-liz/cal"] [data-i18n^="githubStar"]';
+    assert.equal(await page.$$(starLinks).then(els => els.length), 2, 'Header and footer must both invite visitors to star the project');
+    assert.deepEqual(await page.$$eval(starLinks, els => els.map(el => el.textContent)), ['GitHub · 点个 Star', 'GitHub · 点个 Star']);
+    assert.equal(await page.$eval('.repository-link', el => el.textContent), 'GitHub', 'Keep the original header label and width');
+    assert.ok(await page.$('.friend-feature__star'), 'Place the desktop star prompt in the friend strip’s unused space');
     const featured = '.friend-feature a[href="https://flight-crawler-frontend.onrender.com/#/destination"]';
     assert.ok(await page.$(featured), 'Friend link must have a prominent entry above the calendar');
     assert.equal(await page.$eval(featured, el => el.textContent.trim()), '海航随心分分析工具');
@@ -18,6 +23,8 @@ export async function testFriendLinks(browser, base) {
     assert.ok(await page.$eval(selector, el => el.relList.contains('noopener') && el.relList.contains('noreferrer')));
     await page.click('#languageToggle');
     await page.waitForFunction(() => document.documentElement.lang === 'en');
+    assert.deepEqual(await page.$$eval(starLinks, els => els.map(el => el.textContent)), ['Star on GitHub', 'Star on GitHub']);
+    assert.equal(await page.$eval('.repository-link', el => el.textContent), 'GitHub');
     assert.equal(await page.$eval('.friend-links [data-i18n="friendLinks"]', el => el.textContent), 'Friend links:');
     assert.equal(await page.$eval(selector, el => el.textContent), 'Hainan Airlines Suixinfen analysis tool');
     for (const width of [1600, 1280, 390]) {
@@ -30,6 +37,13 @@ export async function testFriendLinks(browser, base) {
           return rect.top >= 0 && rect.bottom < innerHeight && rect.bottom <= calendar.top && rect.height >= 44;
         }), `Friend link must be above the calendar, in the first screen and touch-friendly at ${width}px/${theme}`);
         assert.equal(await page.$eval(featured, el => el.textContent.trim()), 'Hainan Airlines Suixinfen analysis tool');
+        assert.ok(await page.$eval('.friend-feature__star', (el, viewportWidth) => {
+          const rect = el.getBoundingClientRect();
+          if (viewportWidth <= 820) return getComputedStyle(el).display === 'none';
+          const flight = document.querySelector('.friend-feature a').getBoundingClientRect();
+          const strip = el.parentElement.getBoundingClientRect();
+          return rect.left > flight.right && rect.top === flight.top && strip.height <= 64;
+        }, width), `Use desktop whitespace without adding a row; hide on mobile at ${width}px/${theme}`);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Page must not overflow at ${width}px/${theme}`);
       }
     }
