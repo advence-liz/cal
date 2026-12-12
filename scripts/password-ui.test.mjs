@@ -73,7 +73,13 @@ async function visit(file, run, options = {}) {
 }
 const fill = (page, values) => page.evaluate(values => { for (const [name, value] of Object.entries(values)) { const input = document.querySelector(`[name="${name}"]`); input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); } }, values);
 const codes = ['code-one', 'code-two', 'code-three', 'code-four', 'code-five'];
-const open = async page => { await page.click('#market-account-login'); await page.waitForFunction(() => !document.querySelector('#account-password-submit').disabled); };
+const open = async page => {
+  // Language changes rerender the header; opening must not accidentally toggle
+  // an already-open menu closed. Enabled inputs alone do not prove visibility.
+  if (await page.$eval('#market-account-menu', menu => menu.hidden)) await page.click('#market-account-login');
+  await page.waitForSelector('#account-password-submit', { visible: true });
+  await page.waitForFunction(() => !document.querySelector('#account-password-submit').disabled);
+};
 const select = (page, mode) => page.click(`#account-mode-${mode}`);
 const submit = page => page.click('#account-password-submit');
 const shownCodes = page => page.waitForSelector('#account-recovery-codes:not([hidden])');
