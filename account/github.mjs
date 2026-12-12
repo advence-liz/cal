@@ -11,8 +11,8 @@ export function githubRequests({ fetchImpl = fetch, timeout = 8000 } = {}) {
     init(context) {
       const provider = context.socialProviders.find(provider => provider.id === 'github');
       // The built-in provider has no upstream deadline, including response-body reads.
-      provider.validateAuthorizationCode = async ({ code, codeVerifier, redirectURI }) => {
-        const signal = AbortSignal.timeout(timeout);
+      provider.validateAuthorizationCode = async ({ code, codeVerifier, redirectURI, signal: externalSignal }) => {
+        const signal = externalSignal ? AbortSignal.any([externalSignal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
         try {
           const request = await authorizationCodeRequest({ code, codeVerifier, redirectURI, options: provider.options });
           const data = await json('https://github.com/login/oauth/access_token', { method: 'POST', ...request }, signal);
@@ -20,8 +20,8 @@ export function githubRequests({ fetchImpl = fetch, timeout = 8000 } = {}) {
           return getOAuth2Tokens(data);
         } catch { return null; }
       };
-      provider.getUserInfo = async token => {
-        const signal = AbortSignal.timeout(timeout);
+      provider.getUserInfo = async (token, { signal: externalSignal } = {}) => {
+        const signal = externalSignal ? AbortSignal.any([externalSignal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
         try {
           const options = { headers: { 'User-Agent': 'calendar-account', Authorization: `Bearer ${token.accessToken}` } };
           const profile = await json('https://api.github.com/user', options, signal);
@@ -31,7 +31,7 @@ export function githubRequests({ fetchImpl = fetch, timeout = 8000 } = {}) {
           if (typeof profile.email !== 'string' || !profile.email) return null;
           return {
             user: { name: profile.name || profile.login || '', email: profile.email, image: profile.avatar_url, emailVerified: emails.find(email => email.email === profile.email)?.verified === true },
-            data: profile,
+            data: { ...profile, verifiedEmails: emails.filter(email => email.verified === true && typeof email.email === 'string').map(email => email.email.trim().toLowerCase()) },
           };
         } catch { return null; }
       };

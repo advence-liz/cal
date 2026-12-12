@@ -57,6 +57,11 @@ export function createCliApi({ pool, origin, limited, store, setItem }) {
     const deviceHash = hash(req.body.device_code), client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // Read the owner before taking any device lock. All issuance/approval
+      // paths lock user -> device, matching password recovery's revocation.
+      const claim = await client.query('SELECT user_id FROM cal_cli_devices WHERE device_hash=$1', [deviceHash]);
+      const owner = claim.rows[0]?.user_id;
+      if (owner) await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [owner]);
       const result = await client.query('SELECT *, last_poll > clock_timestamp() - INTERVAL \'5 seconds\' AS too_soon FROM cal_cli_devices WHERE device_hash = $1 AND NOT consumed AND expires_at > clock_timestamp() FOR UPDATE', [deviceHash]);
       const device = result.rows[0];
       if (!device) { await client.query('COMMIT'); return res.status(400).json({ error: 'expired' }); }
@@ -67,8 +72,7 @@ export function createCliApi({ pool, origin, limited, store, setItem }) {
       }
       if (device.too_soon) { await client.query('COMMIT'); return res.status(429).json({ error: 'slow_down' }); }
       await client.query('UPDATE cal_cli_devices SET last_poll = clock_timestamp() WHERE device_hash=$1', [deviceHash]);
-      if (!device.user_id) { await client.query('COMMIT'); return res.status(428).json({ error: 'authorization_pending' }); }
-      await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [device.user_id]);
+      if (!device.user_id || device.user_id !== owner) { await client.query('COMMIT'); return res.status(428).json({ error: 'authorization_pending' }); }
       const count = await client.query('SELECT count(*) FROM cal_cli_credentials WHERE user_id=$1 AND expires_at>clock_timestamp()', [device.user_id]);
       if (+count.rows[0].count >= 20) { await client.query('COMMIT'); return res.status(429).json({ error: 'credential_limit' }); }
       const consumed = await client.query('UPDATE cal_cli_devices SET consumed=TRUE WHERE device_hash=$1 AND NOT consumed AND expires_at>clock_timestamp() RETURNING device_hash', [deviceHash]);
@@ -106,14 +110,25 @@ export function createCliApi({ pool, origin, limited, store, setItem }) {
       if (!rows.length) return res.status(404).json({ error: 'expired' });
       res.json({ scopes: rows[0].scopes });
     },
-    async decide(req, res, userId) {
+    async decide(req, res, userId, sessionToken) {
       if (!fields(req.body, ['code', 'approved']) || !codeValid(req.body.code) || typeof req.body.approved !== 'boolean') return res.status(400).json({ error: 'invalid_input' });
-      const result = await pool.query('UPDATE cal_cli_devices SET user_id=$1,denied=$2 WHERE code_hash=$3 AND expires_at>clock_timestamp() AND user_id IS NULL AND NOT denied RETURNING code_hash', [userId, !req.body.approved, hash(req.body.code)]);
-      if (!result.rowCount) {
-        const exists = await pool.query('SELECT code_hash FROM cal_cli_devices WHERE code_hash=$1 AND expires_at>clock_timestamp()', [hash(req.body.code)]);
-        return res.status(exists.rowCount ? 409 : 404).json({ error: 'expired' });
-      }
-      res.json({ approved: req.body.approved });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [userId]);
+        // A session checked before waiting for reset is no longer authority.
+        const session = await client.query('SELECT id FROM "session" WHERE token=$1 AND "userId"=$2 AND "expiresAt">clock_timestamp()', [sessionToken, userId]);
+        if (!session.rowCount) { await client.query('COMMIT'); return res.status(401).json({ error: 'unauthorized' }); }
+        const result = await client.query('UPDATE cal_cli_devices SET user_id=$1,denied=$2 WHERE code_hash=$3 AND expires_at>clock_timestamp() AND user_id IS NULL AND NOT denied AND NOT consumed RETURNING code_hash', [userId, !req.body.approved, hash(req.body.code)]);
+        if (!result.rowCount) {
+          const exists = await client.query('SELECT code_hash FROM cal_cli_devices WHERE code_hash=$1 AND expires_at>clock_timestamp()', [hash(req.body.code)]);
+          await client.query('COMMIT');
+          return res.status(exists.rowCount ? 409 : 404).json({ error: 'expired' });
+        }
+        await client.query('COMMIT');
+        res.json({ approved: req.body.approved });
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
     },
     async credentials(_req, res, userId) {
       const { rows } = await pool.query('SELECT id,scopes,created_at AS "createdAt",expires_at AS "expiresAt" FROM cal_cli_credentials WHERE user_id=$1 AND expires_at>clock_timestamp() ORDER BY created_at DESC', [userId]);

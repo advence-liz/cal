@@ -1,10 +1,12 @@
 import express from 'express';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders } from 'better-auth/node';
 import { instrumentFor, validInstrumentIds, MAX_FAVORITES, fetchQuotes } from '../market-data.js';
 import { githubRequests } from './github.mjs';
 import { createCliApi, migrateCli } from './cli.mjs';
+import { createPasswordApi, migratePasswords, passwordValid, emailValid } from './password.mjs';
 
 const validIds = validInstrumentIds;
 let quoteChecks = 0;
@@ -29,13 +31,39 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     baseURL: origin, basePath: '/api/auth', secret, database: pool, trustedOrigins: [webOrigin],
     appName: 'Moyu Calendar', telemetry: { enabled: false }, logger: { disabled: true },
     session: { expiresIn: 7 * 86400, updateAge: 86400, cookieCache: { enabled: false } },
-    rateLimit: { enabled: true, window: 60, max: 60, storage: 'database', customRules: { '/sign-in/social': { window: 60, max: 12 } } },
+    rateLimit: { enabled: true, window: 60, max: 60, storage: 'database', customRules: { '/sign-in/social': { window: 60, max: 12 }, '/sign-up/email': { window: 60, max: 30 }, '/sign-in/email': { window: 60, max: 60 } } },
     advanced: { cookiePrefix: 'cal-account', useSecureCookies: production },
     socialProviders: { github },
+    emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128, requireEmailVerification: false },
     plugins: [githubRequests()],
     account: { encryptOAuthTokens: true, accountLinking: { enabled: false } },
     onAPIError: { errorURL: `${webOrigin}/market.html?login=error` },
   });
+  // Request-local identity is recorded only when Better Auth resolves the
+  // provider key after validating OAuth, never from a browser-supplied field.
+  const issuance = new AsyncLocalStorage();
+  const adapter = (await auth.$context).internalAdapter;
+  const findOwner = adapter.findAccountOwnerByKey, createSession = adapter.createSession;
+  adapter.findAccountOwnerByKey = async key => {
+    const scope = issuance.getStore();
+    if (scope) scope.key = { providerId: key.providerId, accountId: key.accountId };
+    return findOwner(key);
+  };
+  adapter.createSession = async (userId, ...args) => {
+    const key = issuance.getStore()?.key;
+    if (!key) return createSession(userId, ...args);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM "user" WHERE id=$1 FOR NO KEY UPDATE', [userId]);
+      const binding = await client.query('SELECT id FROM "account" WHERE "userId"=$1 AND "providerId"=$2 AND "accountId"=$3', [userId, key.providerId, key.accountId]);
+      const result = binding.rowCount === 1 ? await createSession(userId, ...args) : null;
+      await client.query('COMMIT');
+      return result;
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  };
+  const issue = request => issuance.run({}, () => auth.handler(request));
   const lock = await pool.connect();
   try {
     await lock.query('SELECT pg_advisory_lock(16501323, 1)');
@@ -43,6 +71,7 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     await runMigrations();
     await pool.query('CREATE TABLE IF NOT EXISTS cal_favorites (user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE, instrument_id TEXT NOT NULL, PRIMARY KEY (user_id, instrument_id))');
     await migrateCli(pool);
+    await migratePasswords(pool);
   } finally {
     await lock.query('SELECT pg_advisory_unlock(16501323, 1)').finally(() => lock.release());
   }
@@ -109,18 +138,27 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     if (req.method !== 'GET' && req.headers.origin !== webOrigin) return res.status(403).json({ error: 'origin' });
     next();
   });
-  const authPosts = new Set(['/sign-in/social', '/sign-out']);
+  const passwords = createPasswordApi({ pool, auth, origin, webOrigin, secret, production, limited });
+  app.use('/api', passwords.router);
+  const authPosts = new Set(['/sign-in/social', '/sign-out', '/sign-up/email', '/sign-in/email']);
   app.use('/api/auth', (req, res, next) => {
     if (!(req.method === 'GET' && (req.path === '/callback/github' || (webOrigin !== origin && req.path === '/complete/github'))) && !(req.method === 'POST' && authPosts.has(req.path))) return res.status(404).json({ error: 'not_found' });
     if (req.method === 'POST' && !req.is('application/json')) return res.status(415).json({ error: 'content_type' });
     next();
-  }, express.raw({ type: 'application/json', limit: '4kb' }), limited(async (req, res) => {
+  }, express.raw({ type: 'application/json', limit: '4kb' }), passwords.bounded(async (req, res) => {
+    if (req.method === 'GET' && await passwords.callback(req, res)) return;
     const headers = fromNodeHeaders(req.headers);
     let body;
     if (req.method === 'POST') {
       try { body = JSON.parse(req.body.toString()); }
       catch { return res.status(400).json({ error: 'invalid_body' }); }
-      if (req.path === '/sign-in/social') {
+      if (req.path === '/sign-up/email' || req.path === '/sign-in/email') {
+        const signup = req.path === '/sign-up/email';
+        if (!fields(body, signup ? ['name', 'email', 'password'] : ['email', 'password']) || !emailValid(body.email) || !passwordValid(body.password) || (signup && (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 60))) return res.status(400).json({ error: 'invalid_input' });
+        if (await sessionFor(req)) return res.status(409).json({ error: 'already_signed_in' });
+        if (!await passwords.attempt(req, res, body.email, signup ? 5 : 8)) return;
+        body = { ...body, email: body.email.trim().toLowerCase(), ...(signup ? { name: body.name.trim() } : {}) };
+      } else if (req.path === '/sign-in/social') {
         if (!fields(body, ['provider', 'callbackURL']) || body.provider !== 'github' || typeof body.callbackURL !== 'string') return res.status(400).json({ error: 'invalid_input' });
         let callback;
         try { callback = new URL(body.callbackURL); }
@@ -144,10 +182,34 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
       }
     }
     const authPath = req.originalUrl.replace(/^\/api\/auth\/complete\/github(?=\?|$)/, '/api/auth/callback/github');
-    const response = await auth.handler(new Request(`${origin}${authPath}`, { method: req.method, headers, ...(req.method === 'POST' ? { body: JSON.stringify(body) } : {}) }));
-    for (const [key, value] of response.headers) if (key !== 'set-cookie' && key !== 'cache-control') res.set(key, value);
+    const request = new Request(`${origin}${authPath}`, { method: req.method, headers, ...(req.method === 'POST' ? { body: JSON.stringify(body) } : {}) });
+    let response;
+    if (req.path === '/sign-in/email') {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        // Serialize credential reads through session insertion with reset. A
+        // NO KEY UPDATE lock permits the session foreign key's KEY SHARE lock.
+        await client.query('SELECT id FROM "user" WHERE lower(email)=$1 FOR NO KEY UPDATE', [body.email]);
+        response = await issue(request);
+        await client.query('COMMIT');
+      } catch (error) { await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
+    } else response = await issue(request);
+    const passwordRequest = req.path === '/sign-up/email' || req.path === '/sign-in/email';
+    let passwordResult;
+    if (passwordRequest) {
+      if (!response.ok) return res.status(response.status === 429 ? 429 : response.status >= 500 ? 503 : req.path === '/sign-in/email' ? 401 : 400).json({ error: response.status === 429 ? 'busy' : response.status >= 500 ? 'unavailable' : req.path === '/sign-in/email' ? 'invalid_credentials' : 'registration_failed' });
+      const result = await response.json();
+      if (!result.user?.id) return res.status(400).json({ error: 'registration_failed' });
+      const codes = req.path === '/sign-up/email' ? await passwords.rotateForNewUser(result.user.id, body.password) : undefined;
+      if (codes === null) return res.status(400).json({ error: 'registration_failed' });
+      passwordResult = { ok: true, ...(codes ? { codes } : {}) };
+    }
+    for (const [key, value] of response.headers) if (key !== 'set-cookie' && key !== 'cache-control' && key !== 'content-length') res.set(key, value);
     const cookies = response.headers.getSetCookie();
     if (cookies.length) res.set('Set-Cookie', cookies);
+    if (passwordRequest) return res.status(response.status).json(passwordResult);
     res.status(response.status).send(Buffer.from(await response.arrayBuffer()));
   }));
   const sessionFor = req => auth.api.getSession({ headers: fromNodeHeaders(req.headers), query: { disableRefresh: true } });
@@ -155,7 +217,7 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     const session = await sessionFor(req);
     if (!session) return res.status(401).json({ error: 'unauthorized' });
     if (req.headers['x-cal-account'] !== session.user.id) return res.status(409).json({ error: 'account_changed' });
-    await handler(req, res, session.user.id);
+    await handler(req, res, session.user.id, session.session.token);
   });
   app.get('/api/account', limited(async (req, res) => {
     const session = await sessionFor(req);

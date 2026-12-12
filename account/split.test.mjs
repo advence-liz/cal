@@ -74,6 +74,31 @@ test('same-origin static proxy forwards signed cookies, writes and CSRF protecti
   assert.equal((await post('/api/watchlist/item', { id: 'silver', selected: true }, { 'X-Cal-Account': 'other' })).status, 409);
 });
 
+test('password and GitHub recovery cookies stay on the static origin through the real reverse proxy', async () => {
+  const email = 'split-password@example.test', password = 'Long split-site password fixture';
+  const response = await post('/api/auth/sign-up/email', { name: 'Split password', email, password }, { Cookie: '' });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).codes.length, 5);
+  assert.ok(response.headers.getSetCookie().every(value => !/;\s*domain=/i.test(value)));
+  const provider = (await runtime.auth.$context).socialProviders.find(value => value.id === 'github');
+  const originalValidate = provider.validateAuthorizationCode, originalInfo = provider.getUserInfo;
+  provider.validateAuthorizationCode = async options => { assert.equal(options.redirectURI, `${origin}/api/auth/callback/github`); return { accessToken: 'split-recovery-fixture' }; };
+  provider.getUserInfo = async () => ({ user: { email, emailVerified: true }, data: { id: 444555666 } });
+  try {
+    const begin = await post('/api/auth/recover/github', { email }, { Cookie: '' });
+    const authorization = new URL((await begin.json()).url);
+    const stateCookies = begin.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const callback = await fetch(`${origin}/api/auth/callback/github?code=fixture&state=${authorization.searchParams.get('state')}`, { redirect: 'manual' });
+    assert.equal(new URL(callback.headers.get('location')).origin, webOrigin);
+    const complete = await fetch(callback.headers.get('location'), { headers: { Cookie: stateCookies }, redirect: 'manual' });
+    assert.equal(complete.headers.get('location'), `${webOrigin}/market.html?recovery=github`);
+    assert.ok(complete.headers.getSetCookie().every(value => !/;\s*domain=/i.test(value)));
+    const proof = complete.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    assert.deepEqual(await (await fetch(`${webOrigin}/api/auth/recovery-status`, { headers: { Cookie: proof } })).json(), { ready: true, email });
+    assert.equal((await post('/api/auth/recover/github/complete', { newPassword: 'A new split-site password fixture' }, { Cookie: proof })).status, 200);
+  } finally { provider.validateAuthorizationCode = originalValidate; provider.getUserInfo = originalInfo; }
+});
+
 test('GitHub callback remains registered on backend but state cookies and error return stay on static site', async () => {
   const response = await post('/api/auth/sign-in/social', { provider: 'github', callbackURL: `${webOrigin}/market.html?import=gold` });
   assert.equal(response.status, 200);

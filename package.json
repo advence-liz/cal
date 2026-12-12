@@ -8,7 +8,7 @@
   "scripts": {
     "cli": "node cli/bin.mjs",
     "test:cli": "node --test cli/*.test.mjs account/cli.test.mjs",
-    "test": "node --test server.test.mjs scripts/watchlist.test.mjs scripts/build-minitool.test.mjs scripts/minitool.test.mjs cli/*.test.mjs account/*.test.mjs && node scripts/run-tests.mjs",
+    "test": "node --test server.test.mjs scripts/watchlist.test.mjs scripts/password-ui.test.mjs scripts/build-minitool.test.mjs scripts/minitool.test.mjs cli/*.test.mjs account/*.test.mjs && node scripts/run-tests.mjs",
     "build:minitool": "node scripts/build-minitool.mjs",
     "test:minitool": "node --test scripts/build-minitool.test.mjs scripts/minitool.test.mjs",
     "test:account": "node --test server.test.mjs scripts/watchlist.test.mjs account/*.test.mjs",
