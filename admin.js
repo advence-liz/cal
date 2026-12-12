@@ -24,7 +24,7 @@ function message() {
   if (state === 'pending') return t('正在处理… 可取消等待。', 'Working… You can cancel waiting.');
   if (state === 'ready') return t('管理员权限已验证。', 'Admin access verified.');
   if (state === 'guest') return t('请先在主站登录，再返回此页验证权限。', 'Sign in on the main site, then return to verify access.');
-  if (state === 'denied') return t('当前账户没有管理员权限。', 'This account does not have admin access.');
+  if (state === 'denied') return t('此页仅限通过 GitHub 登录且邮箱匹配并已验证的管理员。', 'Admin access requires GitHub sign-in and a matching verified email.');
   if (state === 'redirecting') return t('正在前往主站管理后台…', 'Opening the admin console on the main site…');
   if (state === 'cancelled') return uncertain ? t('已取消等待，操作结果未确认。请刷新核实，不要重复操作。', 'Waiting cancelled; operation outcome unconfirmed. Refresh to verify before repeating it.') : t('已取消等待。请重新验证并刷新。', 'Waiting cancelled. Verify and refresh to continue.');
   const errors = {

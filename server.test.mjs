@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStatic } from './scripts/build-static.mjs';
 
-const accountKeys = ['CAL_ACCOUNT_ORIGIN', 'CAL_AUTH_SECRET', 'CAL_DATABASE_URL', 'CAL_GITHUB_CLIENT_ID', 'CAL_GITHUB_CLIENT_SECRET', 'CAL_ADMIN_GITHUB_ID'];
+const accountKeys = ['CAL_ACCOUNT_ORIGIN', 'CAL_AUTH_SECRET', 'CAL_DATABASE_URL', 'CAL_GITHUB_CLIENT_ID', 'CAL_GITHUB_CLIENT_SECRET', 'CAL_ADMIN_GITHUB_ID', 'CAL_ADMIN_EMAIL'];
 
 test('API-only backend never serves static pages, even when a static directory exists', async t => {
   const staticDir = await mkdtemp(join(tmpdir(), 'cal-unified-static-'));

@@ -1,6 +1,6 @@
 import { authorizationCodeRequest, getOAuth2Tokens } from 'better-auth/oauth2';
 
-export function githubRequests({ fetchImpl = fetch, timeout = 8000 } = {}) {
+export function githubRequests({ fetchImpl = fetch, timeout = 8000, onVerifiedEmails = () => {} } = {}) {
   async function json(url, options, signal) {
     const response = await fetchImpl(url, { ...options, signal, redirect: 'error' });
     if (!response.ok) throw Error('GitHub unavailable');
@@ -29,9 +29,11 @@ export function githubRequests({ fetchImpl = fetch, timeout = 8000 } = {}) {
           if (!Number.isSafeInteger(profile.id) || profile.id <= 0 || !Array.isArray(emails)) return null;
           if (!profile.email) profile.email = (emails.find(email => email.primary) ?? emails[0])?.email;
           if (typeof profile.email !== 'string' || !profile.email) return null;
+          const verifiedEmails = emails.filter(email => email.verified === true && typeof email.email === 'string').map(email => email.email.trim().toLowerCase());
+          onVerifiedEmails(verifiedEmails);
           return {
             user: { name: profile.name || profile.login || '', email: profile.email, image: profile.avatar_url, emailVerified: emails.find(email => email.email === profile.email)?.verified === true },
-            data: { ...profile, verifiedEmails: emails.filter(email => email.verified === true && typeof email.email === 'string').map(email => email.email.trim().toLowerCase()) },
+            data: { ...profile, verifiedEmails },
           };
         } catch { return null; }
       };

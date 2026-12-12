@@ -12,13 +12,14 @@ import {join} from 'node:path';
 import {buildStatic} from '../scripts/build-static.mjs';
 import {testSite} from './test-site.mjs';
 let database,pool,runtime,server,origin,owner,member,staticDir;
-const secret='admin-tests-local-signing-secret-only',githubAdminId='424242';
+const secret='admin-tests-local-signing-secret-only',githubAdminId='424242',adminEmail='admin-owner@example.test';
 const cookieFor=session=>`cal-account.session_token=${encodeURIComponent(`${session.token}.${createHmac('sha256',secret).update(session.token).digest('base64')}`)}`;
 async function fixture(name,providerId){
  const adapter=(await runtime.auth.$context).internalAdapter;
  const user=await adapter.createUser({name,email:`${name}@example.test`,emailVerified:Boolean(providerId)});
  if(providerId)await adapter.linkAccount({userId:user.id,providerId:'github',accountId:providerId});
  const session=await adapter.createSession(user.id);
+ if(providerId===githubAdminId)await pool.query('INSERT INTO cal_admin_sessions(session_id,github_id,verified_email) VALUES($1,$2,$3)',[session.id,providerId,user.email]);
  return {id:user.id,cookie:cookieFor(session),email:user.email};
 }
 const get=(path,account=owner,extra={})=>fetch(`${origin}${path}`,{headers:{cookie:account?.cookie||'','x-cal-account':account?.id||'',...extra}});
@@ -26,7 +27,7 @@ const post=(path,body,account=owner,extra={})=>fetch(`${origin}${path}`,{method:
 before(async()=>{
  database=await startTestDatabase();pool=new Pool({connectionString:`postgres://postgres@127.0.0.1:${database.port}/cal_account_test`,max:4,statement_timeout:5000});
  server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');origin=`http://127.0.0.1:${server.address().port}`;
- runtime=await createAccountApp({pool,origin,secret,production:false,github:{clientId:'fixture',clientSecret:'fixture'},githubAdminId});
+ runtime=await createAccountApp({pool,origin,secret,production:false,github:{clientId:'fixture',clientSecret:'fixture'},githubAdminId,adminEmail});
  staticDir=await mkdtemp(join(tmpdir(),'cal-admin-site-'));await buildStatic(staticDir);server.on('request',testSite(runtime.app,staticDir));
  owner=await fixture('admin-owner',githubAdminId);member=await fixture('admin-member','424243');
 },{timeout:180000});
@@ -78,6 +79,7 @@ test('revocation is audited, idempotent, and does not disable or delete the user
 test('a revoked administrator session cannot mutate while waiting for a user lock', {timeout:15000},async()=>{
  const target=await fixture('admin-wait-target');const client=await pool.connect();await client.query('BEGIN');await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE',[target.id]);
  const session=await(await runtime.auth.$context).internalAdapter.createSession(owner.id);const temporary={...owner,cookie:cookieFor(session)};
+ await pool.query('INSERT INTO cal_admin_sessions(session_id,github_id,verified_email) VALUES($1,$2,$3)',[session.id,githubAdminId,adminEmail]);
  try{
   const pending=post(`/api/admin/users/${target.id}/status`,{disabled:true},temporary);
   for(;;){const waiting=await pool.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FROM \"user\"%FOR UPDATE%'");if(waiting.rowCount)break;await new Promise(resolve=>setImmediate(resolve));}
@@ -110,7 +112,7 @@ test('administrator configuration fails closed and follows current provider owne
   await pool.query('DELETE FROM "account" WHERE "userId"=$1 AND "providerId"=\'github\'',[owner.id]);
   assert.equal((await get('/api/admin/users')).status,403);assert.notEqual((await(await get('/api/account')).json()).user.isAdmin,true);
  }finally{
-  await(await runtime.auth.$context).internalAdapter.linkAccount({userId:owner.id,providerId:'github',accountId:githubAdminId});
+  await(await runtime.auth.$context).internalAdapter.linkAccount({userId:owner.id,providerId:'github',accountId:githubAdminId,adminEmail});
   await new Promise(resolve=>secondServer.close(resolve));
  }
 });
@@ -168,13 +170,46 @@ test('management changes roll back when the matching audit event cannot commit',
 
 test('management write limits are shared atomically across application instances',async()=>{
  const target=await fixture('admin-shared-limit');
- const second=await createAccountApp({pool,origin,secret,production:false,github:{clientId:'fixture',clientSecret:'fixture'},githubAdminId});
+ const second=await createAccountApp({pool,origin,secret,production:false,github:{clientId:'fixture',clientSecret:'fixture'},githubAdminId,adminEmail});
  const secondServer=createServer(second.app);secondServer.listen(0,'127.0.0.1');await once(secondServer,'listening');
  await pool.query('INSERT INTO cal_admin_limits(user_id,window_at,count) VALUES($1,NOW(),29) ON CONFLICT(user_id) DO UPDATE SET window_at=NOW(),count=29',[owner.id]);
  try{
   const responses=await Promise.all([post(`/api/admin/users/${target.id}/revoke`,{}),fetch(`http://127.0.0.1:${secondServer.address().port}/api/admin/users/${target.id}/revoke`,{method:'POST',headers:{origin,'content-type':'application/json',cookie:owner.cookie,'x-cal-account':owner.id},body:'{}'})]);
   assert.deepEqual(responses.map(response=>response.status).sort(),[200,429]);
  }finally{await new Promise(resolve=>secondServer.close(resolve));await pool.query('UPDATE cal_admin_limits SET count=0 WHERE user_id=$1',[owner.id]);}
+});
+
+test('a password-style session cannot administer merely because its account has a GitHub binding',async()=>{
+ const session=await(await runtime.auth.$context).internalAdapter.createSession(owner.id);
+ const passwordSession={...owner,cookie:cookieFor(session)};
+ assert.notEqual((await(await get('/api/account',passwordSession)).json()).user.isAdmin,true);
+ assert.equal((await get('/api/admin/users',passwordSession)).status,403);
+});
+
+test('a GitHub identity with a wrong or unverified account email cannot administer',async()=>{
+ try{
+  await pool.query('UPDATE "user" SET email=$2 WHERE id=$1',[owner.id,'wrong-admin-email@example.test']);
+  assert.equal((await get('/api/admin/users')).status,403);
+  await pool.query('UPDATE "user" SET email=$2,"emailVerified"=FALSE WHERE id=$1',[owner.id,owner.email]);
+  assert.equal((await get('/api/admin/users')).status,403);
+ }finally{await pool.query('UPDATE "user" SET email=$2,"emailVerified"=TRUE WHERE id=$1',[owner.id,owner.email]);}
+});
+
+test('only a fresh OAuth callback with the server-verified configured email gains administrator session proof',async()=>{
+ let verified=true;
+ const githubFetch=async url=>new Response(JSON.stringify(String(url).includes('/login/oauth/access_token')?{access_token:'local-oauth-fixture',token_type:'bearer',scope:'read:user user:email'}:String(url).endsWith('/user/emails')?[{email:adminEmail,verified,primary:true}]:{id:Number(githubAdminId),login:'fixture-owner',name:'Fixture owner',email:adminEmail}),{status:200,headers:{'content-type':'application/json'}});
+ const local=createServer();local.listen(0,'127.0.0.1');await once(local,'listening');const localOrigin=`http://127.0.0.1:${local.address().port}`;
+ const app=await createAccountApp({pool,origin:localOrigin,secret,production:false,github:{clientId:'fixture',clientSecret:'fixture'},githubAdminId,adminEmail,githubFetch});local.on('request',app.app);
+ try{
+  for(const expected of [200,403]){
+   verified=expected===200;
+   const start=await fetch(`${localOrigin}/api/auth/sign-in/social`,{method:'POST',headers:{origin:localOrigin,'content-type':'application/json'},body:JSON.stringify({provider:'github',callbackURL:`${localOrigin}/market.html`})});assert.equal(start.status,200);
+   const state=new URL((await start.json()).url).searchParams.get('state'),cookie=start.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+   const callback=await fetch(`${localOrigin}/api/auth/callback/github?state=${encodeURIComponent(state)}&code=fixture`,{redirect:'manual',headers:{cookie}});assert.equal(callback.status,302);
+   const returned=callback.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+   assert.equal((await fetch(`${localOrigin}/api/admin/users`,{headers:{cookie:returned,'x-cal-account':owner.id}})).status,expected);
+  }
+ }finally{await new Promise(resolve=>local.close(resolve));await pool.query('UPDATE "user" SET email=$2,"emailVerified"=TRUE WHERE id=$1',[owner.id,adminEmail]);}
 });
 
 test('disabled password users cannot sign in even after a valid password recovery',async()=>{

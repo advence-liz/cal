@@ -23,13 +23,16 @@ async function verifySecurities(ids) {
 }
 const fields = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
 
-export async function createAccountApp({ pool, origin, webOrigin = origin, secret, github, production = true, verifyInstruments = verifySecurities, githubAdminId = null }) {
+export async function createAccountApp({ pool, origin, webOrigin = origin, secret, github, production = true, verifyInstruments = verifySecurities, githubAdminId = null, adminEmail = null, githubFetch = fetch }) {
   if (githubAdminId !== null && (typeof githubAdminId !== 'string' || !/^[1-9][0-9]{0,15}$/.test(githubAdminId) || !Number.isSafeInteger(Number(githubAdminId)))) throw Error('Invalid administrator identity');
+  if (Boolean(githubAdminId) !== Boolean(adminEmail) || (adminEmail !== null && !emailValid(adminEmail))) throw Error('Administrator requires a valid identity and email');
+  if (adminEmail) adminEmail = adminEmail.toLowerCase();
   let admin;
   const url = new URL(origin);
   if (url.origin !== origin || !(url.protocol === 'https:' || (!production && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))) || secret.length < 32 || !github?.clientId || !github?.clientSecret) throw Error('Invalid account service configuration');
   const web = new URL(webOrigin);
   if (web.origin !== webOrigin || !(web.protocol === 'https:' || (!production && web.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(web.hostname)))) throw Error('Invalid web origin');
+  const issuance = new AsyncLocalStorage();
   const auth = betterAuth({
     baseURL: origin, basePath: '/api/auth', secret, database: pool, trustedOrigins: [webOrigin],
     appName: 'Moyu Calendar', telemetry: { enabled: false }, logger: { disabled: true },
@@ -38,13 +41,15 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     advanced: { cookiePrefix: 'cal-account', useSecureCookies: production },
     socialProviders: { github },
     emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128, requireEmailVerification: false },
-    plugins: [githubRequests()],
+    plugins: [githubRequests({ fetchImpl: githubFetch, onVerifiedEmails: emails => {
+      const scope = issuance.getStore();
+      if (scope) scope.adminEmailVerified = Boolean(adminEmail && emails.includes(adminEmail));
+    } })],
     account: { encryptOAuthTokens: true, accountLinking: { enabled: false } },
     onAPIError: { errorURL: `${webOrigin}/market.html?login=error` },
   });
   // Request-local identity is recorded only when Better Auth resolves the
   // provider key after validating OAuth, never from a browser-supplied field.
-  const issuance = new AsyncLocalStorage();
   const adapter = (await auth.$context).internalAdapter;
   const findOwner = adapter.findAccountOwnerByKey, createSession = adapter.createSession;
   adapter.findAccountOwnerByKey = async key => {
@@ -53,7 +58,7 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     return findOwner(key);
   };
   adapter.createSession = async (userId, ...args) => {
-    const key = issuance.getStore()?.key;
+    const scope = issuance.getStore(), key = scope?.key;
     if (!key) return await admin.isDisabled(userId) ? null : createSession(userId, ...args);
     const client = await pool.connect();
     try {
@@ -61,6 +66,11 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
       await client.query('SELECT id FROM "user" WHERE id=$1 FOR NO KEY UPDATE', [userId]);
       const binding = await client.query('SELECT id FROM "account" WHERE "userId"=$1 AND "providerId"=$2 AND "accountId"=$3', [userId, key.providerId, key.accountId]);
       const result = binding.rowCount === 1 && !await admin.isDisabled(userId, client) ? await createSession(userId, ...args) : null;
+      // This proof is written only for a fresh, server-verified GitHub login,
+      // never for password sign-in, a recovery proof or a client role flag.
+      if (result && key.providerId === 'github' && String(key.accountId) === githubAdminId && scope.adminEmailVerified) {
+        await client.query('INSERT INTO cal_admin_sessions(session_id,github_id,verified_email) VALUES($1,$2,$3)', [result.id, githubAdminId, adminEmail]);
+      }
       await client.query('COMMIT');
       return result;
     } catch (error) { await client.query('ROLLBACK'); throw error; }
@@ -136,7 +146,7 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     if (req.body.selected && !(await store.read(userId)).includes(req.body.id)) await verifyInstruments([req.body.id]);
     res.json({ ids: await store.set(userId, req.body.id, req.body.selected) });
   };
-  admin = createAdminApi({ pool, auth, githubAdminId, limited });
+  admin = createAdminApi({ pool, auth, githubAdminId, adminEmail, limited });
   const cli = createCliApi({ pool, origin: webOrigin, limited, store, setItem, isDisabled: admin.isDisabled });
   app.use('/api/cli', cli.router);
   app.use('/api', (req, res, next) => {
@@ -231,7 +241,7 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
   });
   app.get('/api/account', limited(async (req, res) => {
     const session = await sessionFor(req);
-    res.json({ user: session ? { id: session.user.id, name: session.user.name, image: session.user.image ?? null, ...(await admin.isAdmin(session.user.id) ? { isAdmin: true } : {}) } : null });
+    res.json({ user: session ? { id: session.user.id, name: session.user.name, image: session.user.image ?? null, ...(await admin.isAdmin(session.user.id, pool, session.session.id) ? { isAdmin: true } : {}) } : null });
   }));
   app.get('/api/watchlist', signedIn(async (_req, res, userId) => res.json({ ids: await store.read(userId) })));
   app.use('/api/watchlist', (req, res, next) => {
