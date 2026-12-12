@@ -314,6 +314,17 @@ body {
 .friend-feature svg { color: var(--today); flex-shrink: 0; }
 .friend-feature a:hover { color: var(--today); }
 .friend-feature a:focus-visible { outline: 2px solid var(--today); outline-offset: 4px; border-radius: 2px; }
+.friend-feature a.friend-feature__star {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.friend-feature a.friend-feature__star:hover { color: var(--today); }
+@media (max-width: 820px) {
+  .friend-feature a.friend-feature__star { display: none; }
+}
 
 .cal-panel,
 .tools,
