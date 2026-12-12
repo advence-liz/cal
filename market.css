@@ -71,7 +71,7 @@
 .account-login svg { width: 20px; height: 20px; }
 .account-header .account-avatar { position: relative; width: 40px; height: 40px; padding: 0; overflow: hidden; border-radius: 50%; background: var(--market-tint); color: var(--market-accent); font-weight: 650; }
 .account-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.account-menu { position: absolute; top: calc(100% + .6rem); right: 0; width: min(320px, calc(100vw - 32px)); padding: 1rem; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 24px var(--border); overflow-wrap: anywhere; }
+.account-menu { position: absolute; top: calc(100% + .6rem); right: 0; width: min(320px, calc(100vw - 32px)); padding: 1rem; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 24px var(--border); overflow-wrap: anywhere; max-height: calc(100dvh - 100px); overflow-y: auto; overscroll-behavior: contain; }
 .account-menu p { margin: 0 0 .8rem; font-size: .85rem; }
 .account-menu .hint { margin: .8rem 0 0; color: var(--muted); font-size: .75rem; line-height: 1.6; }
 .account-menu__actions { display: grid; gap: .4rem; }
@@ -167,3 +167,16 @@
   .market-watchlist a { min-height: 44px; }
   .market-detail { padding-inline: .7rem; }
 }
+
+.account-password h2 { margin: 0 0 .65rem; font-size: 1rem; }
+.account-password__tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .6rem; }
+.account-password button { padding: .4rem .6rem; border-radius: 6px; }
+.account-password__tabs button[aria-pressed="true"] { color: var(--market-accent); background: var(--market-tint); border-color: currentColor; }
+.account-password form { display: grid; gap: .6rem; }
+.account-password label { display: grid; gap: .2rem; font-size: .8rem; }
+.account-password input { box-sizing: border-box; min-width: 0; width: 100%; min-height: 40px; padding: .45rem .55rem; border: 1px solid var(--border); border-radius: 6px; color: var(--text); background: var(--panel); font: inherit; font-size: 16px; }
+.account-password input:focus-visible { outline: 2px solid var(--today); outline-offset: 2px; }
+.account-password > button { display: block; width: 100%; margin-top: .5rem; text-align: start; }
+#account-password-message { margin-top: .6rem; }
+#account-recovery-codes ol { padding-left: 1.5rem; font-family: monospace; user-select: all; }
+#account-recovery-codes button { display: block; width: 100%; margin-top: .4rem; }

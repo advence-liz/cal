@@ -39,7 +39,7 @@ export function createWatchlist({ origin, storage, request = jsonRequest, onChan
     try { await task(); return true; }
     catch (error) {
       if (error.status === 401 || error.status === 409) { user = null; cloud = []; status = 'expired'; }
-      else status = error.status === 422 ? 'limit' : 'error';
+      else status = error.status === 429 ? 'wait' : error.status === 422 ? 'limit' : 'error';
       return false;
     } finally { busy = false; notify(); }
   }
@@ -100,6 +100,38 @@ export function createWatchlist({ origin, storage, request = jsonRequest, onChan
         destination = target.href;
       });
       return destination;
+    },
+    // Password operations share the watchlist's one-request gate and cancellation.
+    // Wrong credentials are not session expiry; expose only status, never server text.
+    async passwordAction(action, body) {
+      const paths = {
+        signin: 'api/auth/sign-in/email', signup: 'api/auth/sign-up/email',
+        recover: 'api/auth/recover-password', reissue: 'api/account/password/recovery-codes',
+        github: 'api/auth/recover/github', proof: 'api/auth/recovery-status',
+        complete: 'api/auth/recover/github/complete',
+      };
+      if (!paths[action] || accountOrigin !== origin || busy || (action === 'reissue' && !user)) return { ok: false, status: 0 };
+      let result = { ok: false, status: 0 };
+      await run(async () => {
+        try {
+          const data = await call(paths[action], body);
+          if (controller.signal.aborted) return;
+          if (action === 'github') {
+            const target = new URL(data.url);
+            if (target.origin !== 'https://github.com' || target.username || target.password) throw Error('Invalid redirect');
+            result = { ok: true, url: target.href };
+          } else if (action === 'proof') {
+            result = { ok: true, ready: data?.ready === true && typeof data.email === 'string', email: typeof data?.email === 'string' ? data.email : '' };
+          } else if (['signup', 'recover', 'reissue', 'complete'].includes(action)) {
+            if (!Array.isArray(data?.codes) || data.codes.length !== 5 || !data.codes.every(code => typeof code === 'string' && code.length > 0 && code.length <= 128)) throw Error('Invalid codes');
+            result = { ok: true, codes: [...data.codes] };
+          } else {
+            if (data?.ok !== true) throw Error('Invalid response');
+            result = { ok: true };
+          }
+        } catch (error) { result = { ok: false, status: Number(error.status) || 0 }; }
+      });
+      return result;
     },
     stop() { controller?.abort(); },
   };

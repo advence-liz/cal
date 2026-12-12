@@ -235,7 +235,7 @@ test('OAuth uses only GitHub with a same-origin callback and never exposes sessi
   assert.ok(new URL(payload.url).searchParams.get('state'));
   assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
   assert.deepEqual(new URL(payload.url).searchParams.get('scope').split(/[ ,]+/).sort(), ['read:user', 'user:email']);
-  assert.equal((await write('/api/auth/sign-in/email', { email: 'first@example.test', password: 'not-enabled' }, '')).status, 404);
+  assert.equal((await write('/api/auth/sign-in/email', { email: 'first@example.test', password: 'not-enabled' }, '')).status, 400);
   assert.equal((await request('/api/auth/get-session', { headers: { cookie } })).status, 404);
 });
 
@@ -263,7 +263,7 @@ test('cancelled GitHub sign-in preserves incoming favorites for explicit import 
   assert.equal(retried.status, 200);
 });
 
-test('guest login lives in both top-right headers and hands favorites to GitHub directly', { timeout: 60000 }, async () => {
+test('guest account menus live in both top-right headers and retain explicit GitHub favorites handoff', { timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer');
   const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
   const shots = process.env.CAL_ACCOUNT_SCREENSHOTS;
@@ -312,7 +312,9 @@ test('guest login lives in both top-right headers and hands favorites to GitHub 
         const previous = await page.$eval('.topbar-right, #market-language', el => el.getBoundingClientRect().right);
         if (width >= 1280 || path !== '/') assert.ok(previous <= account, `Header overlap: ${path}/${width}`);
       }
-      await Promise.all([page.waitForNavigation(), page.click('#market-account-login')]);
+      await page.click('#market-account-login');
+      await page.waitForFunction(() => !document.querySelector('#account-github-login').disabled);
+      await Promise.all([page.waitForNavigation(), page.click('#account-github-login')]);
       assert.equal(destination?.pathname, '/login/oauth/authorize');
       assert.equal(destination.searchParams.get('redirect_uri'), `${base}/api/auth/callback/github`);
       assert.equal(callback.origin, base);
@@ -345,7 +347,11 @@ test('header login explains unavailable or offline accounts and preserves empty 
           else void request.abort();
         });
         await page.goto(`${base}${path}`);
-        await page.waitForFunction(() => !document.querySelector('#market-account-login').disabled);
+        await page.waitForFunction(expected => {
+          const status = document.querySelector('#market-account-status')?.textContent || '';
+          const note = document.querySelector('#market-account-note')?.textContent || '';
+          return expected === 'mirror' ? note.includes('独立') : expected === 'error' ? status.includes('连接失败') : status.includes('尚未配置');
+        }, {}, mode);
         if (mode === 'mirror') {
           await Promise.all([page.waitForNavigation(), page.click('#market-account-login')]);
           assert.equal(destination.pathname, '/market.html');
