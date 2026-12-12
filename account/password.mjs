@@ -26,7 +26,7 @@ export async function migratePasswords(pool) {
   )`);
 }
 
-export function createPasswordApi({ pool, auth, origin, webOrigin, secret, production, limited }) {
+export function createPasswordApi({ pool, auth, origin, webOrigin, secret, production, limited, isDisabled = async () => false }) {
   const mac = value => createHmac('sha256', secret).update(value).digest('hex');
   const stateCookie = 'cal-account.github_recovery';
   const proofCookie = 'cal-account.password_recovery';
@@ -109,6 +109,8 @@ export function createPasswordApi({ pool, auth, origin, webOrigin, secret, produ
     const context = await auth.$context;
     const codes = await transaction(async client => {
       await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [session.user.id]);
+      const current = await client.query('SELECT id FROM "session" WHERE token=$1 AND "userId"=$2 AND "expiresAt">clock_timestamp()', [session.session.token, session.user.id]);
+      if (!current.rowCount || await isDisabled(session.user.id, client)) return null;
       const { rows } = await client.query('SELECT password FROM "account" WHERE "userId"=$1 AND "providerId"=\'credential\' AND "accountId"=$1', [session.user.id]);
       if (rows.length !== 1 || !rows[0].password || !await context.password.verify({ hash: rows[0].password, password: req.body.password })) return null;
       return rotate(client, session.user.id);

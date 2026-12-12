@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <meta name="robots" content="noindex,nofollow">
+  <title>管理后台 · 摸鱼日历</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin.css">
+  <script type="module" src="admin.js"></script>
+</head>
+<body class="admin-page">
+  <a class="admin-skip" href="#admin-main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
+  <header class="admin-header">
+    <a href="index.html" data-zh="摸鱼日历" data-en="Moyu Calendar">摸鱼日历</a>
+    <nav aria-label="页面设置" id="admin-settings">
+      <button id="admin-language" type="button" aria-label="Switch language">EN</button>
+      <button id="admin-theme" type="button" data-zh="切换主题" data-en="Toggle theme">切换主题</button>
+    </nav>
+  </header>
+  <main id="admin-main" tabindex="-1">
+    <h1 data-zh="管理后台" data-en="Admin console">管理后台</h1>
+    <p class="admin-intro" data-zh="用户与安全管理。操作会记入审计日志，不提供删除用户或授予管理员权限。" data-en="Users and account security. Actions are audited. User deletion and granting admin access are not available.">用户与安全管理。操作会记入审计日志，不提供删除用户或授予管理员权限。</p>
+    <div class="admin-feedback">
+      <p id="admin-status" role="status" aria-live="polite" data-state="loading">正在验证管理员权限…</p>
+      <a id="admin-login" hidden data-zh="前往登录" data-en="Go to sign in">前往登录</a>
+      <button id="admin-retry" hidden type="button" data-zh="重新验证并刷新" data-en="Verify and refresh">重新验证并刷新</button>
+      <button id="admin-cancel" hidden type="button" data-zh="取消等待" data-en="Cancel waiting">取消等待</button>
+    </div>
+    <div id="admin-content" hidden>
+      <section class="admin-section" aria-labelledby="admin-overview-title">
+        <h2 id="admin-overview-title" data-zh="账户概览" data-en="Account overview">账户概览</h2>
+        <dl id="admin-stats" class="admin-stats"></dl>
+      </section>
+      <section class="admin-section" aria-labelledby="admin-users-title">
+        <h2 id="admin-users-title" data-zh="用户与授权" data-en="Users and credentials">用户与授权</h2>
+        <p class="admin-note" data-zh="禁用会阻止登录；撤销会话会同时撤销 CLI 授权。管理员自身不可操作。" data-en="Disabling blocks sign-in. Revoking sessions also revokes CLI credentials. Admin accounts are protected.">禁用会阻止登录；撤销会话会同时撤销 CLI 授权。管理员自身不可操作。</p>
+        <ul id="admin-users" class="admin-list"></ul>
+        <div class="admin-pagination">
+          <button id="admin-users-first" type="button" data-zh="用户首页" data-en="First users page">用户首页</button>
+          <button id="admin-users-next" type="button" data-zh="下一页用户" data-en="Next users page" disabled>下一页用户</button>
+        </div>
+      </section>
+      <section class="admin-section" aria-labelledby="admin-audit-title">
+        <h2 id="admin-audit-title" data-zh="审计日志" data-en="Audit log">审计日志</h2>
+        <ul id="admin-audit" class="admin-list"></ul>
+        <div class="admin-pagination">
+          <button id="admin-audit-first" type="button" data-zh="审计首页" data-en="First audit page">审计首页</button>
+          <button id="admin-audit-next" type="button" data-zh="下一页审计" data-en="Next audit page" disabled>下一页审计</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
