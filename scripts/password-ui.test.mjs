@@ -77,6 +77,8 @@ const open = async page => {
   // Language changes rerender the header; opening must not accidentally toggle
   // an already-open menu closed. Enabled inputs alone do not prove visibility.
   if (await page.$eval('#market-account-menu', menu => menu.hidden)) await page.click('#market-account-login');
+  await page.waitForFunction(() => document.querySelector('#account-email-choice').hidden || !document.querySelector('#account-email-choice').disabled);
+  if (await page.$eval('#account-email-panel', panel => panel.hidden)) await page.click('#account-email-choice');
   await page.waitForSelector('#account-password-submit', { visible: true });
   await page.waitForFunction(() => !document.querySelector('#account-password-submit').disabled);
 };
@@ -260,10 +262,49 @@ test('new-password forms enforce 12–128 characters without making an invalid r
   });
 });
 
-for (const file of ['index.html', 'market.html']) test(`${file}: header opens password sign-in without navigation`, async () => {
+for (const file of ['index.html', 'market.html']) test(`${file}: login methods recommend GitHub before showing email fields`, async () => {
   await visit(file, async (page, requests) => {
     await page.click('#market-account-login');
-    assert.ok(await page.$('#account-password-form'), 'account button opens email/password form');
+    await page.waitForFunction(() => !document.querySelector('#account-github-login').disabled);
+    assert.equal(await page.$eval('#account-password-form', e => e.hidden), true, 'Email form must not be the default login method');
+    assert.equal(await page.$eval('#account-password-title', e => e.textContent), '选择登录方式');
+    assert.match(await page.$eval('#account-github-login', e => e.textContent), /GitHub.*推荐/);
+    assert.ok(await page.$('#account-email-choice'), 'Email must have a separate method choice');
+    assert.equal(requests.filter(r => r.method === 'POST').length, 0, 'Choosing a method never starts authentication implicitly');
+  });
+});
+for (const file of ['index.html', 'market.html']) test(`${file}: login methods preserve email drafts across choices and language`, async () => {
+  await visit(file, async (page, requests) => {
+    await page.click('#market-account-login');
+    await page.waitForFunction(() => !document.querySelector('#account-github-login').disabled);
+    assert.ok(await page.$('#account-email-choice'), 'Email needs an explicit choice before its form');
+    await page.click('#account-email-choice');await select(page, 'signup');
+    await fill(page, { name: 'Member', email: 'member@example.com', password: 'draft-password-only' });
+    await page.click('#account-email-choice');
+    assert.equal(await page.$eval('#account-password-form', e => e.hidden), true);
+    const hiddenSubmissions = await page.$eval('#account-password-form', async form => {
+      const original = window.fetch; let attempts = 0;
+      window.fetch = (url, init) => { if (init?.method === 'POST') attempts++; return original(url, init); };
+      try { form.requestSubmit(); await new Promise(resolve => setTimeout(resolve, 50)); return attempts; }
+      finally { window.fetch = original; }
+    });
+    assert.equal(hiddenSubmissions, 0, 'Collapsed email fields must never submit');
+    await language(page);
+    if (await page.$eval('#market-account-menu', e => e.hidden)) await page.click('#market-account-login');
+    await page.click('#account-email-choice');
+    assert.equal(await page.$eval('[name="password"]', e => e.value), 'draft-password-only');
+    assert.equal(await page.$eval('[name="email"]', e => e.value), 'member@example.com');
+    assert.equal(await page.$eval('#account-mode-signup', e => e.getAttribute('aria-pressed')), 'true');
+    assert.equal(await page.$eval('#account-email-choice', e => e.getAttribute('aria-expanded')), 'true');
+    assert.equal(await page.evaluate(() => JSON.stringify({...localStorage}).includes('draft-password-only')), false);
+    assert.equal(requests.filter(r => r.method === 'POST').length, 0);
+  });
+});
+
+for (const file of ['index.html', 'market.html']) test(`${file}: header opens password sign-in without navigation`, async () => {
+  await visit(file, async (page, requests) => {
+    await open(page);
+    assert.equal(await page.$eval('#account-password-form', e => e.hidden), false, 'Email choice opens its form');
     assert.equal(await page.$eval('[name="password"]', e => e.autocomplete), 'current-password');
     await fill(page, { email: 'member@example.com', password: 'long-test-password' });
     await page.click('#account-password-submit');
