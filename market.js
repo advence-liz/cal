@@ -180,6 +180,9 @@ function setupAccountHeader(onChange = () => {}) {
   image.addEventListener('error', () => { image.hidden = true; });
   avatar.append(initial, image);
   const menu = document.querySelector('#market-account-menu');
+  const adminLink = make('a');
+  adminLink.href = 'admin.html';
+  adminLink.hidden = true;
   function close(focus = false) {
     if (passwordUI && !passwordUI.canClose()) return;
     passwordUI?.closed();
@@ -223,6 +226,10 @@ function setupAccountHeader(onChange = () => {}) {
     }
     avatar.setAttribute('aria-label', model.user ? `${model.user.name} · ${t('账户菜单', 'Account menu')}` : t('账户菜单', 'Account menu'));
     importButton.hidden = logout.hidden = !model.user;
+    adminLink.hidden = model.user?.isAdmin !== true;
+    if (adminLink.hidden) adminLink.remove();
+    else if (!adminLink.isConnected) menu.querySelector('.account-menu__actions').append(adminLink);
+    adminLink.textContent = t('管理后台', 'Admin console');
     // The menu trigger stays focusable even while its request gate is busy.
     login.disabled = false;
     for (const button of [sync, importButton, logout]) button.disabled = model.busy || !navigator.onLine;

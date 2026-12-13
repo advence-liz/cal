@@ -63,7 +63,7 @@ export function createWatchlist({ origin, storage, request = jsonRequest, onChan
         if (account?.user === null) { user = null; cloud = []; status = 'guest'; return; }
         if (typeof account?.user?.id !== 'string' || !account.user.id || typeof account.user.name !== 'string') throw Error('Invalid account');
         if (user?.id !== account.user.id) { cloud = []; ready = false; }
-        user = { id: account.user.id, name: account.user.name, image: avatarURL(account.user.image) };
+        user = { id: account.user.id, name: account.user.name, image: avatarURL(account.user.image), ...(account.user.isAdmin === true ? { isAdmin: true } : {}) };
         const ids = cloudIds(await call('api/watchlist', undefined, account.user.id));
         cloud = ids; ready = true; status = 'synced';
       });

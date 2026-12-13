@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStatic } from './scripts/build-static.mjs';
 
-const accountKeys = ['CAL_ACCOUNT_ORIGIN', 'CAL_AUTH_SECRET', 'CAL_DATABASE_URL', 'CAL_GITHUB_CLIENT_ID', 'CAL_GITHUB_CLIENT_SECRET'];
+const accountKeys = ['CAL_ACCOUNT_ORIGIN', 'CAL_AUTH_SECRET', 'CAL_DATABASE_URL', 'CAL_GITHUB_CLIENT_ID', 'CAL_GITHUB_CLIENT_SECRET', 'CAL_ADMIN_GITHUB_ID', 'CAL_ADMIN_EMAIL'];
 
 test('API-only backend never serves static pages, even when a static directory exists', async t => {
   const staticDir = await mkdtemp(join(tmpdir(), 'cal-unified-static-'));
@@ -101,4 +101,34 @@ test('partially configured accounts fail startup instead of silently disabling a
   assert.equal(code, 1);
   assert.match(output, /startup failed/u);
   assert.doesNotMatch(output, /local-test-private-value/u);
+});
+
+test('administrator identity alone cannot silently start an unauthenticated service', async () => {
+  const env = { ...process.env };
+  for (const key of accountKeys) delete env[key];
+  env.CAL_ADMIN_GITHUB_ID = '424242';
+  const child = spawn(process.execPath, ['server.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', chunk => { output += chunk; });
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 1);
+  assert.match(output, /startup failed/u);
+  assert.doesNotMatch(output, /424242/u);
+});
+
+test('analytics opt-in requires full account configuration and rejects ambiguous flags', async () => {
+  for (const flag of ['true', 'TRUE', '1', '']) {
+    const env = { ...process.env };
+    for (const key of accountKeys) delete env[key];
+    env.CAL_ANALYTICS_ENABLED = flag;
+    const child = spawn(process.execPath, ['server.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 });
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stderr.on('data', chunk => { output += chunk; });
+    const [code] = await once(child, 'exit');
+    assert.equal(code, 1, flag);
+    assert.match(output, /startup failed/u);
+    assert.doesNotMatch(output, /postgres:\/\//u);
+  }
 });

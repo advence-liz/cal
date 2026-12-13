@@ -23,7 +23,7 @@ export async function migrateCli(pool) {
   await pool.query('CREATE INDEX IF NOT EXISTS cal_cli_credentials_user ON cal_cli_credentials(user_id)');
 }
 
-export function createCliApi({ pool, origin, limited, store, setItem }) {
+export function createCliApi({ pool, origin, limited, store, setItem, isDisabled = async () => false }) {
   const router = express.Router();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
@@ -61,7 +61,10 @@ export function createCliApi({ pool, origin, limited, store, setItem }) {
       // paths lock user -> device, matching password recovery's revocation.
       const claim = await client.query('SELECT user_id FROM cal_cli_devices WHERE device_hash=$1', [deviceHash]);
       const owner = claim.rows[0]?.user_id;
-      if (owner) await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [owner]);
+      if (owner) {
+        await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [owner]);
+        if (await isDisabled(owner, client)) { await client.query('COMMIT'); return res.status(401).json({ error: 'unauthorized' }); }
+      }
       const result = await client.query('SELECT *, last_poll > clock_timestamp() - INTERVAL \'5 seconds\' AS too_soon FROM cal_cli_devices WHERE device_hash = $1 AND NOT consumed AND expires_at > clock_timestamp() FOR UPDATE', [deviceHash]);
       const device = result.rows[0];
       if (!device) { await client.query('COMMIT'); return res.status(400).json({ error: 'expired' }); }
@@ -89,13 +92,13 @@ export function createCliApi({ pool, origin, limited, store, setItem }) {
     if (!token) return res.status(401).json({ error: 'unauthorized' });
     const { rows } = await pool.query('SELECT c.id,c.user_id,c.scopes,u.name FROM cal_cli_credentials c JOIN "user" u ON u.id=c.user_id WHERE c.token_hash=$1 AND c.expires_at>clock_timestamp()', [hash(token)]);
     const credential = rows[0];
-    if (!credential) return res.status(401).json({ error: 'unauthorized' });
+    if (!credential || await isDisabled(credential.user_id)) return res.status(401).json({ error: 'unauthorized' });
     if (!credential.scopes.includes(scope)) return res.status(403).json({ error: 'forbidden' });
-    await handler(req, res, credential);
+    await handler(req, res, credential, hash(token));
   });
   router.get('/account', authorized('watchlist:read', async (_req, res, credential) => res.json({ user: { id: credential.user_id, name: credential.name }, scopes: credential.scopes })));
   router.get('/watchlist', authorized('watchlist:read', async (_req, res, credential) => res.json({ ids: await store.read(credential.user_id) })));
-  router.post('/watchlist/item', authorized('watchlist:write', (req, res, credential) => setItem(req, res, credential.user_id)));
+  router.post('/watchlist/item', authorized('watchlist:write', (req, res, credential, tokenHash) => setItem(req, res, credential.user_id, { type: 'cli', id: credential.id, tokenHash })));
   router.post('/logout', authorized('watchlist:read', async (req, res, credential) => {
     if (!fields(req.body, [])) return res.status(400).json({ error: 'invalid_input' });
     await pool.query('DELETE FROM cal_cli_credentials WHERE id=$1', [credential.id]);
@@ -118,7 +121,7 @@ export function createCliApi({ pool, origin, limited, store, setItem }) {
         await client.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [userId]);
         // A session checked before waiting for reset is no longer authority.
         const session = await client.query('SELECT id FROM "session" WHERE token=$1 AND "userId"=$2 AND "expiresAt">clock_timestamp()', [sessionToken, userId]);
-        if (!session.rowCount) { await client.query('COMMIT'); return res.status(401).json({ error: 'unauthorized' }); }
+        if (!session.rowCount || await isDisabled(userId, client)) { await client.query('COMMIT'); return res.status(401).json({ error: 'unauthorized' }); }
         const result = await client.query('UPDATE cal_cli_devices SET user_id=$1,denied=$2 WHERE code_hash=$3 AND expires_at>clock_timestamp() AND user_id IS NULL AND NOT denied AND NOT consumed RETURNING code_hash', [userId, !req.body.approved, hash(req.body.code)]);
         if (!result.rowCount) {
           const exists = await client.query('SELECT code_hash FROM cal_cli_devices WHERE code_hash=$1 AND expires_at>clock_timestamp()', [hash(req.body.code)]);

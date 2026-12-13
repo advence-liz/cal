@@ -15,7 +15,7 @@
   <meta name="twitter:title" content="日历、行情、MCP 与 CLI 使用指南 · 摸鱼日历">
   <meta name="twitter:description" content="网页查假期、行情自选、AI 只读 MCP 和 CLI 独立授权的使用说明。">
   <meta name="twitter:image" content="https://advence-liz.github.io/cal/icon-512.png">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://moyu-calendar.onrender.com; base-uri 'self'; form-action 'none';">
   <title>日历、行情、MCP 与 CLI 使用指南 · 摸鱼日历</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
@@ -127,6 +127,10 @@ node cli/bin.mjs watchlist list --json</code></pre>
         <p data-en="No. Use the scope shown in the region picker: examples include US federal holidays, England and Wales, New South Wales in Australia, and Saudi Arabia's financial sector. These are not interchangeable with all state, provincial or industry calendars. Holiday-based MCP tools reject years that have not been included rather than estimating them.">不一定。以地区选择器注明的口径为准，例如美国联邦、英格兰和威尔士、澳大利亚新南威尔士州、沙特阿拉伯金融业，不能替代所有州省或行业假期。依赖假期数据的 MCP 工具会拒绝未收录年份，不做估算。</p>
       </details>
       <details class="guide-details">
+        <summary data-en="What does optional traffic analytics collect?">可选流量统计会采集什么？</summary>
+        <p data-en="Analytics is off by default. If enabled in production, it counts calendar, market and guide entries using a random browser ID; the server stores only its hash. It does not send your account, email, query parameters or full referrer URL; referrers are domain names only and requests omit cookies. DNT and GPC stop collection. UV counts browser IDs, not people: clearing storage or switching sites can create another ID. Reports are admin-only and cover the last 90 Beijing dates; old records are cleaned in hourly batches.">流量统计默认关闭。若生产站点启用，仅统计日历、行情和指南的页面进入，以随机浏览器标识计数，服务端只保存其摘要。不发送账号、邮箱、查询参数或完整来源地址，来源仅记域名，上报不携带 Cookie。DNT 和 GPC 会停止采集。UV 是浏览器标识数，不是人数；清除存储或切换站点可能生成新标识。报表仅管理员可见，覆盖最近 90 个北京时间自然日；过期记录按小时分批清理。</p>
+      </details>
+      <details class="guide-details">
         <summary data-en="Is an AI model or LangChain built into the project?">项目内置 AI 模型或 LangChain 吗？</summary>
         <p data-en="No. The website and CLI run ordinary application logic; the MCP service exposes deterministic calendar tools through the official MCP SDK. A compatible external AI client decides how to call them and applies its own model and billing rules. No model API key is required by this project.">没有。网页与 CLI 执行普通应用逻辑；MCP 服务通过官方 MCP SDK 提供确定性的日历工具。兼容的外部 AI 客户端决定如何调用，并按自己的模型和计费规则运行。本项目不要求模型 API Key。</p>
       </details>
@@ -136,6 +140,7 @@ node cli/bin.mjs watchlist list --json</code></pre>
     <a href="https://github.com/advence-liz/cal" target="_blank" rel="noopener noreferrer">GitHub</a>
   </footer>
   <script type="module" src="guide.js"></script>
+  <script type="module" src="analytics.js"></script>
   <script src="sw-register.js"></script>
 </body>
 </html>

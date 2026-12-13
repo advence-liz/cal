@@ -15,7 +15,7 @@ import { startTestDatabase } from './test-database.mjs';
 import { MAX_FAVORITES } from '../market-data.js';
 import { discoveryQuotes } from '../scripts/test-discovery.mjs';
 
-let pool, runtime, server, base, user, other, cookie, staticDir, database;
+let pool, runtime, server, base, user, other, cookie, staticDir, database, authority;
 const secret = 'local-test-session-signing-value-only';
 const avatarUrl = 'https://avatars.githubusercontent.com/u/123?v=4';
 const verifiedIds = [];
@@ -41,6 +41,7 @@ before(async () => {
   user = await context.internalAdapter.createUser({ name: 'First test user', email: 'first@example.test', emailVerified: true, image: avatarUrl });
   other = await context.internalAdapter.createUser({ name: 'Second test user', email: 'second@example.test', emailVerified: true });
   const session = await context.internalAdapter.createSession(user.id);
+  authority = { type: 'session', token: session.token };
   const signature = createHmac('sha256', secret).update(session.token).digest('base64');
   cookie = `cal-account.session_token=${encodeURIComponent(`${session.token}.${signature}`)}`;
 }, { timeout: 180000 });
@@ -151,7 +152,7 @@ test('dynamic securities are verified on addition, isolated, and removable durin
     assert.equal((await pool.query('SELECT count(*) FROM cal_favorites WHERE user_id=$1 AND instrument_id=$2',[other.id,'usAAPL'])).rows[0].count,'0');
   } finally {
     await pool.query('DELETE FROM cal_favorites WHERE user_id=$1',[user.id]);
-    if (previous.length) await runtime.store.import(user.id, previous);
+    if (previous.length) await runtime.store.import(user.id, previous, authority);
   }
 });
 test('bounded watchlists enforce capacity transactionally across concurrent writers and imports', async () => {
@@ -159,7 +160,7 @@ test('bounded watchlists enforce capacity transactionally across concurrent writ
   try {
     await pool.query('DELETE FROM cal_favorites WHERE user_id=$1',[user.id]);
     const ids = Array.from({length:MAX_FAVORITES-1},(_,index)=>`sh${600000+index}`);
-    await runtime.store.import(user.id,ids);
+    await runtime.store.import(user.id,ids,authority);
     const added = await Promise.all(['usAAPL','usQQQ'].map(id => write('/api/watchlist/item',{id,selected:true})));
     assert.deepEqual(added.map(response=>response.status).sort(),[200,422]);
     assert.equal((await runtime.store.read(user.id)).length,MAX_FAVORITES);
@@ -170,7 +171,7 @@ test('bounded watchlists enforce capacity transactionally across concurrent writ
     assert.equal((await write('/api/watchlist/import',{ids:Array(MAX_FAVORITES+1).fill('gold')})).status,400);
   } finally {
     await pool.query('DELETE FROM cal_favorites WHERE user_id=$1',[user.id]);
-    if (previous.length) await runtime.store.import(user.id,previous);
+    if (previous.length) await runtime.store.import(user.id,previous,authority);
   }
 });
 
