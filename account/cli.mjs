@@ -94,11 +94,11 @@ export function createCliApi({ pool, origin, limited, store, setItem, isDisabled
     const credential = rows[0];
     if (!credential || await isDisabled(credential.user_id)) return res.status(401).json({ error: 'unauthorized' });
     if (!credential.scopes.includes(scope)) return res.status(403).json({ error: 'forbidden' });
-    await handler(req, res, credential);
+    await handler(req, res, credential, hash(token));
   });
   router.get('/account', authorized('watchlist:read', async (_req, res, credential) => res.json({ user: { id: credential.user_id, name: credential.name }, scopes: credential.scopes })));
   router.get('/watchlist', authorized('watchlist:read', async (_req, res, credential) => res.json({ ids: await store.read(credential.user_id) })));
-  router.post('/watchlist/item', authorized('watchlist:write', (req, res, credential) => setItem(req, res, credential.user_id)));
+  router.post('/watchlist/item', authorized('watchlist:write', (req, res, credential, tokenHash) => setItem(req, res, credential.user_id, { type: 'cli', id: credential.id, tokenHash })));
   router.post('/logout', authorized('watchlist:read', async (req, res, credential) => {
     if (!fields(req.body, [])) return res.status(400).json({ error: 'invalid_input' });
     await pool.query('DELETE FROM cal_cli_credentials WHERE id=$1', [credential.id]);

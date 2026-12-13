@@ -1,0 +1,23 @@
+.analytics-page h1 { margin-top: 20px; }
+.analytics-page fieldset { min-width: 0; margin: 24px 0 0; padding: 16px; border: 1px solid var(--border); border-radius: var(--admin-radius); background: var(--panel); }
+.analytics-page legend { padding: 0 8px; font-weight: 600; }
+.analytics-filter-row { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; }
+.analytics-filter-row label { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.analytics-page input { min-width: 0; max-width: 100%; min-height: 44px; padding: .5rem; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--text); background: var(--bg); }
+.analytics-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.analytics-totals dd { font-variant-numeric: proportional-nums; }
+.analytics-page table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.analytics-page caption { text-align: left; font-size: 1.15rem; font-weight: 600; padding-bottom: 16px; }
+.analytics-name { width: 54%; }
+.analytics-page th, .analytics-page td { padding: 12px 6px; text-align: right; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.analytics-page th:first-child, .analytics-page td:first-child { text-align: left; }
+.analytics-page thead th { color: var(--muted); font-weight: 600; }
+.analytics-page tbody th { font-weight: 400; }
+.analytics-page tbody tr:last-child > * { border-bottom: 0; }
+.analytics-page td[colspan] { text-align: left; color: var(--muted); }
+#analytics-validation:empty { display: none; }
+@media (max-width: 600px) {
+  .analytics-filter-row label { flex: 1 1 100%; }
+  .analytics-filter-row input, .analytics-filter-row button { width: 100%; }
+  .analytics-page th, .analytics-page td { padding: 12px 4px; }
+}

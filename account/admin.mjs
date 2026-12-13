@@ -12,7 +12,7 @@ export function createAdminApi({pool,auth,githubAdminId,adminEmail,limited}){
  const isOwner=async(userId,client=pool)=>Boolean(githubAdminId&&adminEmail&&(await client.query('SELECT 1 FROM "account" a JOIN "user" u ON u.id=a."userId" WHERE a."userId"=$1 AND a."providerId"=\'github\' AND a."accountId"=$2 AND lower(u.email)=$3 AND u."emailVerified"=TRUE',[userId,githubAdminId,adminEmail])).rowCount);
  const isAdmin=async(userId,client=pool,sessionId=null)=>Boolean(sessionId&&await isOwner(userId,client)&&(await client.query('SELECT 1 FROM cal_admin_sessions a JOIN "session" s ON s.id=a.session_id WHERE a.session_id=$1 AND s."userId"=$2 AND s."expiresAt">clock_timestamp() AND a.github_id=$3 AND a.verified_email=$4',[sessionId,userId,githubAdminId,adminEmail])).rowCount);
  const isDisabled=async(userId,client=pool)=>Boolean((await client.query('SELECT 1 FROM cal_user_security WHERE user_id=$1 AND disabled',[userId])).rowCount);
- return {isAdmin,isDisabled,install(app){
+ return {isAdmin,isDisabled,install(app,extend=()=>{}){
   app.use('/api/admin',(req,res,next)=>limited(async()=>{
    const session=await auth.api.getSession({headers:fromNodeHeaders(req.headers),query:{disableRefresh:true}});
    if(!session||await isDisabled(session.user.id))return res.status(401).json({error:'unauthorized'});
@@ -65,6 +65,7 @@ export function createAdminApi({pool,auth,githubAdminId,adminEmail,limited}){
   }
   app.post('/api/admin/users/:id/status',limited((req,res)=>change(req,res,'status')));
   app.post('/api/admin/users/:id/revoke',limited((req,res)=>change(req,res,'revoke')));
+  extend(app);
   app.use('/api/admin',(_req,res)=>res.status(404).json({error:'not_found'}));
  }};
 }

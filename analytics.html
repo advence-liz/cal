@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <meta name="robots" content="noindex,nofollow">
+  <title>私有访问统计 · 摸鱼日历</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="analytics-report.css">
+  <script type="module" src="analytics-report.js"></script>
+</head>
+<body class="admin-page analytics-page">
+  <a class="admin-skip" href="#analytics-main" data-zh="跳到主要内容" data-en="Skip to content">跳到主要内容</a>
+  <header class="admin-header">
+    <a href="index.html" data-zh="摸鱼日历" data-en="Moyu Calendar">摸鱼日历</a>
+    <nav id="analytics-settings" aria-label="页面设置">
+      <button id="analytics-language" type="button" aria-label="Switch to English">EN</button>
+      <button id="analytics-theme" type="button" data-zh="切换主题" data-en="Toggle theme">切换主题</button>
+    </nav>
+  </header>
+  <main id="analytics-main" tabindex="-1">
+    <a href="admin.html" data-zh="返回管理后台" data-en="Back to admin console">返回管理后台</a>
+    <h1 data-zh="私有访问统计" data-en="Private analytics">私有访问统计</h1>
+    <p class="admin-intro" data-zh="仅管理员可查看。第一方匿名访问计数，按上海时区统计；不是登录用户数。" data-en="Admin-only. First-party anonymous visit counts in Asia/Shanghai; not signed-in user counts.">仅管理员可查看。第一方匿名访问计数，按上海时区统计；不是登录用户数。</p>
+    <noscript>请启用 JavaScript 以验证管理员权限并读取统计。Enable JavaScript to verify admin access and load analytics.</noscript>
+    <div class="admin-feedback">
+      <p id="analytics-status" role="status" aria-live="polite" data-state="loading">正在验证管理员权限…</p>
+      <a id="analytics-login" hidden data-zh="前往登录" data-en="Go to sign in">前往登录</a>
+      <button id="analytics-refresh" hidden type="button" data-zh="重新验证并刷新" data-en="Verify and refresh">重新验证并刷新</button>
+      <button id="analytics-cancel" hidden type="button" data-zh="取消等待" data-en="Cancel waiting">取消等待</button>
+    </div>
+    <form id="analytics-form" hidden>
+      <fieldset id="analytics-filters">
+        <legend data-zh="统计日期（Asia/Shanghai）" data-en="Report dates (Asia/Shanghai)">统计日期（Asia/Shanghai）</legend>
+        <div class="analytics-filter-row">
+          <label for="analytics-start"><span data-zh="开始日期" data-en="Start date">开始日期</span><input id="analytics-start" type="date" required aria-describedby="analytics-range-note analytics-validation"></label>
+          <label for="analytics-end"><span data-zh="结束日期" data-en="End date">结束日期</span><input id="analytics-end" type="date" required aria-describedby="analytics-range-note analytics-validation"></label>
+          <button id="analytics-apply" type="submit" data-zh="应用日期" data-en="Apply dates">应用日期</button>
+        </div>
+        <p id="analytics-range-note" class="admin-note" data-zh="含开始和结束当天，仅保留服务器今天起最近 90 天；默认最近 7 天。" data-en="Both dates inclusive. Only the last 90 days through server today are retained; defaults to 7 days.">含开始和结束当天，仅保留服务器今天起最近 90 天；默认最近 7 天。</p>
+        <p id="analytics-validation" role="alert"></p>
+      </fieldset>
+    </form>
+    <div id="analytics-content" hidden>
+      <section class="admin-section" aria-labelledby="analytics-overview-title">
+        <h2 id="analytics-overview-title" data-zh="访问概览" data-en="Visit overview">访问概览</h2>
+        <p id="analytics-range" class="admin-note"></p>
+        <dl class="admin-stats analytics-totals">
+          <div><dt data-zh="浏览量 · PV" data-en="Page views · PV">浏览量 · PV</dt><dd id="analytics-pv">—</dd></div>
+          <div><dt data-zh="独立访客 · UV" data-en="Unique visitors · UV">独立访客 · UV</dt><dd id="analytics-uv">—</dd></div>
+        </dl>
+        <p class="admin-note" data-zh="PV 是页面访问次数；UV 按匿名浏览器标识去重，跨设备可能重复。区间 UV 单独去重，不等于每日或维度 UV 之和。" data-en="PV counts page visits. UV deduplicates anonymous browser identifiers; multiple devices may count separately. Range UV is deduplicated independently, not the sum of daily or dimension UV.">PV 是页面访问次数；UV 按匿名浏览器标识去重，跨设备可能重复。区间 UV 单独去重，不等于每日或维度 UV 之和。</p>
+      </section>
+      <section class="admin-section">
+        <table><caption data-zh="每日访问" data-en="Daily visits">每日访问</caption><colgroup><col class="analytics-name"><col><col></colgroup><thead><tr><th scope="col" data-zh="日期" data-en="Date">日期</th><th scope="col">PV</th><th scope="col">UV</th></tr></thead><tbody id="analytics-daily"></tbody></table>
+      </section>
+      <section class="admin-section">
+        <table><caption data-zh="热门页面" data-en="Top pages">热门页面</caption><colgroup><col class="analytics-name"><col><col></colgroup><thead><tr><th scope="col" data-zh="页面路径" data-en="Page path">页面路径</th><th scope="col">PV</th><th scope="col">UV</th></tr></thead><tbody id="analytics-pages"></tbody></table>
+        <p class="admin-note" data-zh="按 PV 降序，最多 50 项。" data-en="Sorted by PV descending, up to 50 rows.">按 PV 降序，最多 50 项。</p>
+      </section>
+      <section class="admin-section">
+        <table><caption data-zh="访问来源" data-en="Visit sources">访问来源</caption><colgroup><col class="analytics-name"><col><col></colgroup><thead><tr><th scope="col" data-zh="来源域名" data-en="Referrer domain">来源域名</th><th scope="col">PV</th><th scope="col">UV</th></tr></thead><tbody id="analytics-sources"></tbody></table>
+        <p class="admin-note" data-zh="来源仅记录域名。无来源显示为直接访问 / 无来源，可能受浏览器隐私设置影响。按 PV 降序，最多 50 项。" data-en="Only referrer domains are recorded. Direct / no referrer may reflect browser privacy settings. Sorted by PV descending, up to 50 rows.">来源仅记录域名。无来源显示为直接访问 / 无来源，可能受浏览器隐私设置影响。按 PV 降序，最多 50 项。</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

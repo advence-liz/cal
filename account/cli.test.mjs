@@ -13,7 +13,7 @@ import { createAccountApp } from './app.mjs';
 import { testSite } from './test-site.mjs';
 import { startTestDatabase } from './test-database.mjs';
 
-let database, pool, runtime, server, origin, user, other, cookie, staticDir;
+let database, pool, runtime, server, origin, user, other, cookie, staticDir, authority;
 const secret = 'local-cli-session-signing-fixture-only';
 const verified = [];
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -52,6 +52,7 @@ before(async () => {
   user = await context.internalAdapter.createUser({ name: 'CLI test user', email: 'cli@example.test', emailVerified: true });
   other = await context.internalAdapter.createUser({ name: 'Other CLI test user', email: 'other-cli@example.test', emailVerified: true });
   const session = await context.internalAdapter.createSession(user.id);
+  authority = { type: 'session', token: session.token };
   cookie = `cal-account.session_token=${encodeURIComponent(`${session.token}.${createHmac('sha256', secret).update(session.token).digest('base64')}`)}`;
 }, { timeout: 180000 });
 after(async () => { try { if (server) await new Promise(resolve => server.close(resolve)); await pool?.end(); if (staticDir) await rm(staticDir, { recursive: true, force: true }); } finally { await database?.stop(); } });
@@ -273,7 +274,7 @@ test('native concurrent favorites respect the shared limit and allow source-inde
   const previous = await runtime.store.read(user.id);
   try {
     await pool.query('DELETE FROM cal_favorites WHERE user_id=$1', [user.id]);
-    await runtime.store.import(user.id, [...Array.from({ length: 38 }, (_, index) => `sh${600000 + index}`), 'usFAKE']);
+    await runtime.store.import(user.id, [...Array.from({ length: 38 }, (_, index) => `sh${600000 + index}`), 'usFAKE'], authority);
     const responses = await Promise.all(['usAAPL', 'usQQQ'].map(id => native('/watchlist/item', { id, selected: true }, token)));
     assert.deepEqual(responses.map(response => response.status).sort(), [200, 422]);
     assert.equal((await runtime.store.read(user.id)).length, 40);
@@ -284,7 +285,7 @@ test('native concurrent favorites respect the shared limit and allow source-inde
     assert.equal((await runtime.store.read(user.id)).length, 39);
   } finally {
     await pool.query('DELETE FROM cal_favorites WHERE user_id=$1', [user.id]);
-    await runtime.store.import(user.id, previous);
+    await runtime.store.import(user.id, previous, authority);
   }
 });
 

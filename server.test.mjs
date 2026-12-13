@@ -116,3 +116,19 @@ test('administrator identity alone cannot silently start an unauthenticated serv
   assert.match(output, /startup failed/u);
   assert.doesNotMatch(output, /424242/u);
 });
+
+test('analytics opt-in requires full account configuration and rejects ambiguous flags', async () => {
+  for (const flag of ['true', 'TRUE', '1', '']) {
+    const env = { ...process.env };
+    for (const key of accountKeys) delete env[key];
+    env.CAL_ANALYTICS_ENABLED = flag;
+    const child = spawn(process.execPath, ['server.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 });
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stderr.on('data', chunk => { output += chunk; });
+    const [code] = await once(child, 'exit');
+    assert.equal(code, 1, flag);
+    assert.match(output, /startup failed/u);
+    assert.doesNotMatch(output, /postgres:\/\//u);
+  }
+});
