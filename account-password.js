@@ -24,7 +24,13 @@ export function setupPasswordMenu({ menu, model, close, navigate = url => locati
     label.append(caption, input); form.append(label); fields[name] = { label, caption, input };
   }
   const submit = make('button'); submit.type = 'submit'; submit.id = 'account-password-submit'; form.append(submit);
-  const github = make('button'); github.type = 'button'; github.id = 'account-github-login';
+  const github = make('button'); github.type = 'button'; github.id = 'account-github-login'; github.className = 'account-login-recommended';
+  const githubNote = make('p'); githubNote.className = 'hint account-login-recommendation';
+  const divider = make('div'); divider.className = 'account-login-divider'; divider.setAttribute('aria-hidden', 'true');
+  const emailChoice = make('button'); emailChoice.type = 'button'; emailChoice.id = 'account-email-choice'; emailChoice.className = 'account-login-email-choice';
+  const emailPanel = make('section'); emailPanel.id = 'account-email-panel';
+  const emailTitle = make('h3'); emailTitle.id = 'account-email-title'; emailPanel.setAttribute('aria-labelledby', emailTitle.id);
+  emailChoice.setAttribute('aria-controls', emailPanel.id);
   const githubRecovery = make('button'); githubRecovery.type = 'button'; githubRecovery.id = 'account-github-recovery';
   const recoveryPanel = make('section'); recoveryPanel.id = 'account-recovery-codes'; recoveryPanel.hidden = true;
   const codeNote = make('p'), codeList = make('ol');
@@ -32,8 +38,10 @@ export function setupPasswordMenu({ menu, model, close, navigate = url => locati
   const acknowledge = make('button'); acknowledge.type = 'button'; acknowledge.id = 'account-recovery-saved';
   const exit = make('button'); exit.type = 'button'; exit.id = 'account-recovery-exit';
   recoveryPanel.append(codeNote, codeList, copy, acknowledge, exit);
-  panel.append(title, tabs, form, github, githubRecovery, note, messages, recoveryPanel); menu.prepend(panel);
-  let mode = 'signin', codes = null, message = '', signed = Boolean(model.user), proofChecked = false, proofReady = false, waitUntil = 0, waitTimer;
+  emailPanel.append(emailTitle, tabs, form, githubRecovery, note);
+  panel.append(title, github, githubNote, divider, emailChoice, emailPanel, messages, recoveryPanel); menu.prepend(panel);
+  let mode = 'signin', emailSelected = false, codes = null, message = '', signed = Boolean(model.user), proofChecked = false, proofReady = false, waitUntil = 0, waitTimer;
+  emailChoice.addEventListener('click', () => { if (codes || model.busy || Date.now() < waitUntil) return; emailSelected = !emailSelected; render(); });
   const clearPasswords = () => { fields.password.input.value = ''; fields.newPassword.input.value = ''; fields.code.input.value = ''; };
   const labels = {
     account: ['账户安全', 'Account security'],
@@ -43,21 +51,30 @@ export function setupPasswordMenu({ menu, model, close, navigate = url => locati
   };
   const tabButtons = ['signin', 'signup', 'recover', 'reissue'].map(value => {
     const button = make('button'); button.type = 'button'; button.id = `account-mode-${value}`;
-    button.addEventListener('click', () => { if (codes || model.busy) return; mode = value; message = ''; render(); fields[mode === 'reissue' ? 'password' : mode === 'signup' ? 'name' : 'email'].input.focus(); });
+    button.addEventListener('click', () => { if (codes || model.busy) return; mode = value; emailSelected = true; message = ''; render(); fields[mode === 'reissue' ? 'password' : mode === 'signup' ? 'name' : 'email'].input.focus(); });
     tabs.append(button); return { button, value };
   });
   function render() {
     const nowSigned = Boolean(model.user);
-    if (nowSigned !== signed) { signed = nowSigned; if (!codes) mode = signed ? 'account' : 'signin'; }
+    if (nowSigned !== signed) { signed = nowSigned; if (!codes) { mode = signed ? 'account' : 'signin'; emailSelected = false; } }
     const enabled = model.accountOrigin === location.origin && navigator.onLine;
     const waiting = Date.now() < waitUntil;
-    title.textContent = codes ? t('保存一次性恢复码', 'Save your recovery codes') : t(...labels[mode]);
+    const emailVisible = signed || emailSelected || mode === 'complete';
+    title.textContent = codes ? t('保存一次性恢复码', 'Save your recovery codes') : signed || mode === 'complete' ? t(...labels[mode]) : t('选择登录方式', 'Choose how to sign in');
+    emailTitle.textContent = t(...labels[mode]); emailTitle.hidden = mode === 'account';
+    emailPanel.hidden = Boolean(codes) || !emailVisible;
+    emailChoice.hidden = signed || Boolean(codes) || mode === 'complete';
+    emailChoice.disabled = !enabled || model.busy || waiting;
+    emailChoice.textContent = t('使用邮箱密码', 'Use email and password'); emailChoice.setAttribute('aria-expanded', String(emailSelected));
+    githubNote.hidden = divider.hidden = signed || Boolean(codes) || mode === 'complete';
+    githubNote.textContent = t('推荐：无需另设日历密码。管理员请使用 GitHub 登录。', 'Recommended: no separate calendar password. Administrators must use GitHub.');
+    divider.textContent = t('或', 'or');
     tabs.hidden = Boolean(codes);
     menu.querySelector('.account-menu__actions').hidden = Boolean(codes);
     for (const { button, value } of tabButtons) { button.textContent = t(...({ signin: ['登录', 'Sign in'], signup: ['注册', 'Sign up'], recover: ['忘记密码', 'Forgot password'], reissue: ['管理恢复码', 'Manage recovery codes'] }[value])); button.hidden = signed ? value !== 'reissue' : value === 'reissue'; button.setAttribute('aria-pressed', String(value === mode)); button.disabled = model.busy || waiting; }
-    form.hidden = Boolean(codes) || mode === 'account';
+    form.hidden = Boolean(codes) || mode === 'account' || !emailVisible;
     title.hidden = mode === 'account' && !codes;
-    const active = mode === 'signup' ? ['name', 'email', 'password'] : mode === 'recover' ? ['email', 'code', 'newPassword'] : mode === 'reissue' ? ['password'] : mode === 'complete' ? ['newPassword'] : mode === 'account' ? [] : ['email', 'password'];
+    const active = !emailVisible ? [] : mode === 'signup' ? ['name', 'email', 'password'] : mode === 'recover' ? ['email', 'code', 'newPassword'] : mode === 'reissue' ? ['password'] : mode === 'complete' ? ['newPassword'] : mode === 'account' ? [] : ['email', 'password'];
     for (const [name, field] of Object.entries(fields)) {
       field.label.hidden = !active.includes(name); field.input.disabled = !active.includes(name) || !enabled || model.busy || waiting;
       field.input.required = active.includes(name);
@@ -66,7 +83,7 @@ export function setupPasswordMenu({ menu, model, close, navigate = url => locati
     fields.password.input.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
     fields.password.input.minLength = mode === 'signup' ? 12 : 1;
     submit.textContent = model.busy ? t('请稍候…', 'Please wait…') : t(...({ signin: ['登录', 'Sign in'], signup: ['创建账户', 'Create account'], recover: ['重设密码', 'Reset password'], reissue: ['生成新恢复码', 'Generate new codes'], complete: ['确认重设并绑定 GitHub', 'Confirm reset and bind GitHub'], account: ['账户安全', 'Account security'] }[mode])); submit.disabled = !enabled || model.busy || waiting;
-    github.hidden = signed || Boolean(codes); github.disabled = !enabled || model.busy || waiting; github.textContent = t('使用 GitHub 登录', 'Sign in with GitHub');
+    github.hidden = signed || Boolean(codes) || mode === 'complete'; github.disabled = !enabled || model.busy || waiting; github.textContent = t('使用 GitHub 登录 · 推荐', 'Sign in with GitHub · Recommended');
     githubRecovery.hidden = signed || Boolean(codes) || mode !== 'recover'; githubRecovery.disabled = !enabled || model.busy || waiting;
     githubRecovery.textContent = t('通过 GitHub 验证邮箱归属来恢复', 'Recover by verifying email ownership with GitHub');
     note.hidden = Boolean(codes) || mode === 'account';
@@ -97,7 +114,7 @@ export function setupPasswordMenu({ menu, model, close, navigate = url => locati
   }
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (!form.reportValidity()) return;
+    if (form.hidden || !form.reportValidity()) return;
     const value = name => fields[name].input.value;
     const body = mode === 'signin' ? { email: value('email'), password: value('password') } : mode === 'signup' ? { name: value('name'), email: value('email'), password: value('password') } : mode === 'recover' ? { email: value('email'), code: value('code'), newPassword: value('newPassword') } : mode === 'reissue' ? { password: value('password') } : { newPassword: value('newPassword') };
     void perform(mode, body);
@@ -118,7 +135,7 @@ export function setupPasswordMenu({ menu, model, close, navigate = url => locati
   function discard(leave) {
     const needsSignin = !signed;
     codes = null; codeList.replaceChildren(); clearPasswords();
-    mode = signed ? 'account' : 'signin'; message = needsSignin ? 'signin' : ''; render();
+    mode = signed ? 'account' : 'signin'; emailSelected = needsSignin; message = needsSignin ? 'signin' : ''; render();
     if (leave) close(true); else (signed ? tabButtons.find(item => item.value === 'reissue').button : fields.email.input).focus();
   }
   acknowledge.addEventListener('click', () => discard(false)); exit.addEventListener('click', () => discard(true));
@@ -130,7 +147,7 @@ export function setupPasswordMenu({ menu, model, close, navigate = url => locati
       const result = await model.passwordAction('proof');
       if (!result.ok) { failure(result); return; } // Unavailable proof never unlocks the form.
       proofChecked = true; proofReady = result.ready;
-      if (proofReady && !codes && !model.user) { mode = 'complete'; fields.email.input.value = result.email; render(); }
+      if (proofReady && !codes && !model.user) { mode = 'complete'; emailSelected = true; fields.email.input.value = result.email; render(); }
     },
     closed() { /* Keep in-memory drafts across language changes and incidental closes. */ },
   };

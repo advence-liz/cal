@@ -369,6 +369,8 @@ test('real browser accounts cover signup, two devices, explicit import, CLI appr
         await page.goto(`${origin}/${file}`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => document.querySelector('#market-account-status').textContent.includes('未登录'));
         await page.click('#market-account-login');
+        await page.waitForFunction(() => !document.querySelector('#account-email-choice').disabled);
+        await page.click('#account-email-choice');
         await page.waitForFunction(() => !document.querySelector('#account-password-submit').disabled);
         await page.click('#account-mode-signup');
         const fill = values => page.evaluate(values => { for (const [name, value] of Object.entries(values)) document.querySelector(`#account-password-${name}`).value = value; }, values);
@@ -388,6 +390,8 @@ test('real browser accounts cover signup, two devices, explicit import, CLI appr
         await secondPage.goto(`${origin}/market.html`, { waitUntil: 'domcontentloaded' });
         await secondPage.waitForFunction(() => document.querySelector('#market-account-status').textContent.includes('未登录'));
         await secondPage.click('#market-account-login');
+        await secondPage.waitForFunction(() => !document.querySelector('#account-email-choice').disabled);
+        await secondPage.click('#account-email-choice');
         await secondPage.waitForFunction(() => !document.querySelector('#account-password-submit').disabled);
         await secondPage.evaluate(({ email, password }) => { document.querySelector('#account-password-email').value = email; document.querySelector('#account-password-password').value = password; }, { email, password });
         await secondPage.click('#account-password-submit');
@@ -418,6 +422,8 @@ test('real browser accounts cover signup, two devices, explicit import, CLI appr
         await page.click('#market-account-logout');
         await page.waitForSelector('#market-account-login:not([hidden])');
         await page.click('#market-account-login');
+        await page.waitForFunction(() => !document.querySelector('#account-email-choice').disabled);
+        await page.click('#account-email-choice');
         await page.waitForFunction(() => !document.querySelector('#account-password-submit').disabled);
         await page.click('#account-mode-recover');
         await fill({ email, code: generated[0], newPassword: nextPassword });
