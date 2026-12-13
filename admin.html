@@ -35,6 +35,19 @@
         <h2 id="admin-overview-title" data-zh="账户概览" data-en="Account overview">账户概览</h2>
         <dl id="admin-stats" class="admin-stats"></dl>
       </section>
+      <section class="admin-section" aria-labelledby="admin-operations-title">
+        <h2 id="admin-operations-title" data-zh="容量与免费额度" data-en="Capacity and free-plan limits">容量与免费额度</h2>
+        <p id="admin-operations-status" role="status" aria-live="polite"></p>
+        <h3 data-zh="数据库治理预算" data-en="Database governance budgets">数据库治理预算</h3>
+        <dl id="admin-storage" class="admin-details"></dl>
+        <h3 data-zh="Neon 平台" data-en="Neon platform">Neon 平台</h3>
+        <dl id="admin-platform" class="admin-details"></dl>
+        <p class="admin-note" data-zh="分支逻辑大小不含全部恢复历史，不等于账单存储。平台数据最多每天采样一次，免费计划不开放完整计算与流量历史 API。" data-en="Branch logical size excludes full restore history and is not billable storage. Platform data is sampled at most daily; Free does not expose complete compute and transfer history APIs.">分支逻辑大小不含全部恢复历史，不等于账单存储。平台数据最多每天采样一次，免费计划不开放完整计算与流量历史 API。</p>
+        <h3 data-zh="注册账号容量估算" data-en="Registered-account capacity estimates">注册账号容量估算</h3>
+        <dl id="admin-capacity" class="admin-details"></dl>
+        <p class="admin-note" data-zh="估算包含账号、自选、授权及索引，并预留统计与膨胀空间；不是并发或性能承诺。真实样本至少达到 100 个用户后才使用人口平均占用校准。" data-en="Estimates include accounts, favorites, credentials and indexes, with analytics and bloat headroom. They are not concurrency or performance guarantees. Population calibration requires at least 100 real users.">估算包含账号、自选、授权及索引，并预留统计与膨胀空间；不是并发或性能承诺。真实样本至少达到 100 个用户后才使用人口平均占用校准。</p>
+        <p><a href="https://github.com/advence-liz/cal/issues" target="_blank" rel="noopener noreferrer" data-zh="查看自动运营告警" data-en="View automated operations alerts">查看自动运营告警</a></p>
+      </section>
       <section class="admin-section" aria-labelledby="admin-users-title">
         <h2 id="admin-users-title" data-zh="用户与授权" data-en="Users and credentials">用户与授权</h2>
         <p class="admin-note" data-zh="禁用会阻止登录；撤销会话会同时撤销 CLI 授权。管理员自身不可操作。" data-en="Disabling blocks sign-in. Revoking sessions also revokes CLI credentials. Admin accounts are protected.">禁用会阻止登录；撤销会话会同时撤销 CLI 授权。管理员自身不可操作。</p>

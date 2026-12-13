@@ -107,7 +107,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } else if (!['127.0.0.1', 'localhost'].includes(connection.hostname)) throw Error('Development requires a local test database');
       pool = new Pool({ connectionString: connection.href, max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000, query_timeout: 6000, idleTimeoutMillis: 10000 });
       pool.on('error', () => console.error('Account database connection unavailable.'));
-      ({ app: accountApp, stopAnalytics } = await createAccountApp({ pool, origin, webOrigin, secret, production, github, githubAdminId: process.env.CAL_ADMIN_GITHUB_ID || null, adminEmail: process.env.CAL_ADMIN_EMAIL || null, analyticsEnabled, storageOptions }));
+      ({ app: accountApp, stopAnalytics } = await createAccountApp({ pool, origin, webOrigin, secret, production, github, githubAdminId: process.env.CAL_ADMIN_GITHUB_ID || null, adminEmail: process.env.CAL_ADMIN_EMAIL || null, analyticsEnabled, storageOptions, operationsOptions: production ? {apiKey:process.env.CAL_NEON_API_KEY,projectId:process.env.CAL_NEON_PROJECT_ID} : {} }));
     }
     server = await createServer({ accountApp, webOrigin, production });
     server.on('error', () => { console.error('Calendar service could not bind its port.'); void stop(1); });

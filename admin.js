@@ -7,6 +7,7 @@ let user = null, canonical = null, pending = null, generation = 0;
 let state = 'loading', errorStatus = 0, uncertain = false;
 let stats = null, users = [], events = [], usersNext = null, auditNext = null;
 let usersCursor = null, auditCursor = null;
+let storageSnapshot = null, platformSnapshot = null, capacitySnapshot = null, operationsError = false;
 try {
   setLanguage(localStorage.getItem(LANGUAGE_KEY));
   const saved = localStorage.getItem('cal:theme');
@@ -18,7 +19,7 @@ const date = value => {
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium', timeStyle: 'short' }).format(parsed) : '—';
 };
-function clearData() { stats = null; users = []; events = []; usersNext = auditNext = usersCursor = auditCursor = null; }
+function clearData() { stats = null; users = []; events = []; storageSnapshot = platformSnapshot = capacitySnapshot = null; operationsError = false; usersNext = auditNext = usersCursor = auditCursor = null; }
 function message() {
   if (state === 'loading') return t('正在验证管理员权限…', 'Verifying admin access…');
   if (state === 'pending') return t('正在处理… 可取消等待。', 'Working… You can cancel waiting.');
@@ -80,6 +81,50 @@ function paintAudit() {
     detail(dl, t('时间', 'Time'), date(event.createdAt)); row.append(dl); $('admin-audit').append(row);
   }
 }
+const bytes = value => `${(value / 1048576).toLocaleString(getLanguage(), { maximumFractionDigits: 2 })} MiB`;
+function paintOperations() {
+  for (const id of ['admin-storage', 'admin-platform', 'admin-capacity']) $(id).replaceChildren();
+  const statusLabels = { normal: ['正常采集', 'Collection normal'], warning: ['容量预警', 'Capacity warning'], reduced: ['统计已降级', 'Collection reduced'], paused: ['统计采集已暂停，历史仍可读取', 'Collection paused; history remains readable'] };
+  $('admin-operations-status').textContent = operationsError ? t('运营数据暂不可用，账户管理仍可使用。', 'Operations data unavailable; account management remains available.') : storageSnapshot ? t(...statusLabels[storageSnapshot.status]) : t('运营数据尚未读取。', 'Operations data not loaded.');
+  if (storageSnapshot) {
+    for (const [label, value] of [[t('库分配空间', 'Database allocated space'), bytes(storageSnapshot.databaseBytes)], [t('库治理预算', 'Database budget'), bytes(storageSnapshot.databaseBudgetBytes)], [t('统计分配空间', 'Analytics allocated space'), bytes(storageSnapshot.analyticsBytes)], [t('统计预算', 'Analytics budget'), bytes(storageSnapshot.analyticsBudgetBytes)], [t('采样时间', 'Sampled'), date(storageSnapshot.sampledAt)]]) detail($('admin-storage'), label, value);
+  }
+  const snapshot = platformSnapshot?.snapshot;
+  if (snapshot) {
+    detail($('admin-platform'), t('平台计划', 'Plan'), snapshot.plan);
+    detail($('admin-platform'), t('分支逻辑大小合计', 'Combined branch logical size'), bytes(snapshot.branchLogicalBytes));
+    detail($('admin-platform'), t('单分支逻辑上限', 'Per-branch logical limit'), bytes(snapshot.branchLogicalSizeLimitBytes));
+    detail($('admin-platform'), t('分支数', 'Branches'), snapshot.branchCount);
+    detail($('admin-platform'), t('恢复历史', 'Restore history'), `${snapshot.historyRetentionSeconds / 3600} ${t('小时', 'hours')}`);
+    detail($('admin-platform'), t('计算用量', 'Compute usage'), t('免费计划不可用', 'Unavailable on Free'));
+    detail($('admin-platform'), t('流量用量', 'Transfer usage'), t('免费计划不可用', 'Unavailable on Free'));
+    detail($('admin-platform'), t('平台采样', 'Platform sample'), `${date(snapshot.sampledAt)}${platformSnapshot.stale ? t('（已过期）', ' (stale)') : ''}`);
+  } else detail($('admin-platform'), t('平台监测', 'Platform monitoring'), platformSnapshot?.status === 'not_configured' ? t('尚未配置', 'Not configured') : t('暂不可用', 'Unavailable'));
+  if (platformSnapshot?.error) detail($('admin-platform'), t('更新状态', 'Update status'), t('更新失败，保留历史采样', 'Update failed; retaining prior sample'));
+  if (capacitySnapshot) {
+    detail($('admin-capacity'), t('当前注册用户', 'Registered users'), capacitySnapshot.registeredUsers);
+    detail($('admin-capacity'), t('账号相关分配空间', 'Account allocated space'), bytes(capacitySnapshot.coreAllocatedBytes));
+    detail($('admin-capacity'), t('校准口径', 'Calibration'), capacitySnapshot.sampleQuality === 'insufficient_sample' ? t('真实样本不足，使用模拟参考', 'Insufficient real sample; using fixture reference') : t('真实人口平均占用（含索引和膨胀）', 'Measured population average, including indexes and bloat'));
+    detail($('admin-capacity'), t('普通账号预计还能注册', 'Estimated additional ordinary accounts'), capacitySnapshot.additionalUsers.ordinary);
+    detail($('admin-capacity'), t('重度账号预计还能注册', 'Estimated additional heavy accounts'), capacitySnapshot.additionalUsers.heavy);
+    detail($('admin-capacity'), t('账号采样时间', 'Account sample'), date(capacitySnapshot.sampledAt));
+  }
+}
+async function refreshOperations(signal) {
+  try {
+    const s = await request('/api/admin/storage', signal);
+    if (!s || !['databaseBytes', 'analyticsBytes', 'databaseBudgetBytes', 'analyticsBudgetBytes'].every(key => count(s[key])) || !['normal', 'warning', 'reduced', 'paused'].includes(s.status) || s.metric !== 'postgres_allocated_bytes' || !Number.isFinite(new Date(s.sampledAt).getTime())) throw Error('Invalid storage');
+    const p = await request('/api/admin/operations', signal);
+    if (!p || !['ready', 'pending', 'unsupported_plan', 'error', 'not_configured'].includes(p.status) || typeof p.stale !== 'boolean') throw Error('Invalid platform');
+    if (p.snapshot && (p.snapshot.plan !== 'free_v3' || !['branchLogicalBytes', 'branchCount', 'branchLogicalSizeLimitBytes', 'historyRetentionSeconds'].every(key => count(p.snapshot[key])) || !Number.isFinite(new Date(p.snapshot.sampledAt).getTime()) || p.snapshot.storageMetric !== 'branch_logical_bytes_not_billable_storage' || p.snapshot.compute?.value !== null || p.snapshot.transfer?.value !== null || p.snapshot.compute?.status !== 'unavailable_free_plan' || p.snapshot.transfer?.status !== 'unavailable_free_plan')) throw Error('Invalid platform sample');
+    const c = await request('/api/admin/capacity', signal);
+    if (!c || !count(c.registeredUsers) || !count(c.coreAllocatedBytes) || !count(c.additionalUsers?.ordinary) || !count(c.additionalUsers?.heavy) || !['insufficient_sample', 'population_average'].includes(c.sampleQuality) || c.performanceGuarantee !== false || !Number.isFinite(new Date(c.sampledAt).getTime())) throw Error('Invalid capacity');
+    storageSnapshot = s; platformSnapshot = p; capacitySnapshot = c; operationsError = false;
+  } catch (error) {
+    if (signal.aborted || [401, 403, 409].includes(error.status)) throw error;
+    storageSnapshot = platformSnapshot = capacitySnapshot = null; operationsError = true;
+  }
+}
 function render() {
   root.lang = getLanguage(); document.title = t('管理后台 · 摸鱼日历', 'Admin console · Moyu Calendar');
   for (const node of document.querySelectorAll('[data-zh][data-en]')) node.textContent = t(node.dataset.zh, node.dataset.en);
@@ -96,7 +141,7 @@ function render() {
   if (canonical) $('admin-login').href = new URL('/market.html?login=1', canonical).href;
   $('admin-stats').replaceChildren();
   if (stats) for (const [key, labels] of [['users', ['用户数', 'Users']], ['disabled', ['已禁用', 'Disabled users']], ['sessions', ['会话数', 'Sessions']], ['cliCredentials', ['CLI 授权数', 'CLI credentials']]]) detail($('admin-stats'), t(...labels), stats[key]);
-  paintUsers(); paintAudit();
+  paintUsers(); paintAudit(); paintOperations();
   $('admin-users-next').disabled = Boolean(pending || !usersNext);
   $('admin-audit-next').disabled = Boolean(pending || !auditNext);
   $('admin-users-first').disabled = Boolean(pending || !usersCursor);
@@ -130,6 +175,7 @@ async function refresh(signal) {
   const u = validateUsers(await request('/api/admin/users', signal));
   const a = validateAudit(await request('/api/admin/audit', signal));
   stats = s; users = u.users; events = a.events; usersNext = u.nextCursor; auditNext = a.nextCursor; usersCursor = auditCursor = null;
+  await refreshOperations(signal);
 }
 async function run(task, { write = false, initial = false } = {}) {
   if (pending) return;

@@ -8,6 +8,8 @@ import { githubRequests } from './github.mjs';
 import { createCliApi, migrateCli } from './cli.mjs';
 import { createAdminApi, migrateAdmin } from './admin.mjs';
 import { createStoragePolicy, migrateStorage } from './storage.mjs';
+import { createOperationsMonitor, migrateOperations } from './operations.mjs';
+import { migrateCapacity, readCapacity } from './capacity.mjs';
 import { createAnalyticsApi, migrateAnalytics } from './analytics.mjs';
 import { createPasswordApi, migratePasswords, passwordValid, emailValid } from './password.mjs';
 
@@ -25,7 +27,7 @@ async function verifySecurities(ids) {
 }
 const fields = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
 
-export async function createAccountApp({ pool, origin, webOrigin = origin, secret, github, production = true, verifyInstruments = verifySecurities, githubAdminId = null, adminEmail = null, githubFetch = fetch, analyticsEnabled = false, storageOptions = {} }) {
+export async function createAccountApp({ pool, origin, webOrigin = origin, secret, github, production = true, verifyInstruments = verifySecurities, githubAdminId = null, adminEmail = null, githubFetch = fetch, analyticsEnabled = false, storageOptions = {}, operationsOptions = {} }) {
   if (typeof analyticsEnabled !== 'boolean') throw Error('Invalid analytics configuration');
   if (githubAdminId !== null && (typeof githubAdminId !== 'string' || !/^[1-9][0-9]{0,15}$/.test(githubAdminId) || !Number.isSafeInteger(Number(githubAdminId)))) throw Error('Invalid administrator identity');
   if (Boolean(githubAdminId) !== Boolean(adminEmail) || (adminEmail !== null && !emailValid(adminEmail))) throw Error('Administrator requires a valid identity and email');
@@ -90,6 +92,8 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     await migratePasswords(pool);
     await migrateAdmin(pool);
     await migrateStorage(pool);
+    await migrateOperations(pool);
+    await migrateCapacity(pool);
     if (analyticsEnabled && production) await migrateAnalytics(pool);
   } finally {
     await lock.query('SELECT pg_advisory_unlock(16501323, 1)').finally(() => lock.release());
@@ -165,7 +169,9 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
   admin = createAdminApi({ pool, auth, githubAdminId, adminEmail, limited });
   const storage = createStoragePolicy({ pool, enabled: production, ...storageOptions, log: message => console.warn(message) });
   await storage.ready;
-  app.use('/api', (_req, _res, next) => { storage.touch(); next(); });
+  const operations = createOperationsMonitor({ pool, ...operationsOptions });
+  void operations.ready;
+  app.use('/api', (_req, _res, next) => { storage.touch(); void operations.touch(); next(); });
   const analytics = createAnalyticsApi({ pool, storage: production ? storage : undefined, enabled: analyticsEnabled, production, origins: [webOrigin, ...(webOrigin === 'https://moyu-calendar.onrender.com' ? ['https://advence-liz.github.io'] : [])] });
   await analytics.ready;
   // Anonymous collection has its own exact-origin and no-credential boundary.
@@ -182,6 +188,8 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
   admin.install(app, () => {
     analytics.installReports(app);
     app.get('/api/admin/storage', limited(async (_req, res) => res.json(await storage.state())));
+    app.get('/api/admin/operations', limited(async (_req, res) => res.json(await operations.state())));
+    app.get('/api/admin/capacity', limited(async (_req, res) => res.json(await readCapacity(pool, await storage.state()))));
   });
   const authPosts = new Set(['/sign-in/social', '/sign-out', '/sign-up/email', '/sign-in/email']);
   app.use('/api/auth', (req, res, next) => {
@@ -296,5 +304,5 @@ export async function createAccountApp({ pool, origin, webOrigin = origin, secre
     const status = [401, 403, 422, 429].includes(error.status) ? error.status : error.type === 'entity.too.large' ? 413 : error.type === 'entity.parse.failed' ? 400 : 503;
     res.status(status).json({ error: status === 401 ? 'unauthorized' : status === 403 ? 'forbidden' : status === 422 ? 'watchlist_limit' : status === 429 ? 'busy' : status === 503 ? 'unavailable' : 'invalid_body' });
   });
-  return { app, auth, store, stopAnalytics: () => Promise.all([analytics.stop(), storage.stop()]) };
+  return { app, auth, store, stopAnalytics: () => Promise.all([analytics.stop(), storage.stop(), operations.stop()]) };
 }

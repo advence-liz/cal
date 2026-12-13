@@ -10,6 +10,9 @@ let server, browser, origin;
 const admin = { id: 'github-stable-fixture', name: 'Fixture admin', image: null, isAdmin: true };
 const member = { id: 'member/opaque', name: '<img src=x onerror=alert(1)>', email: 'fixture@example.test', emailVerified: true, createdAt: '2026-12-01T00:00:00Z', disabled: false, isAdmin: false, sessionCount: 2, cliCredentialCount: 3 };
 const self = { ...member, ...admin, email: null };
+const storageFixture = {databaseBytes:8691712,analyticsBytes:81920,databaseBudgetBytes:536870912,analyticsBudgetBytes:104857600,status:'normal',sampledAt:'2026-12-13T08:00:00Z',metric:'postgres_allocated_bytes'};
+const operationsFixture = {status:'ready',stale:false,error:null,snapshot:{status:'ready',plan:'free_v3',branchLogicalBytes:32415744,branchCount:1,branchLogicalSizeLimitBytes:1073741824,historyRetentionSeconds:21600,sampledAt:'2026-12-13T08:00:00Z',storageMetric:'branch_logical_bytes_not_billable_storage',compute:{status:'unavailable_free_plan',value:null},transfer:{status:'unavailable_free_plan',value:null}}};
+const capacityFixture = {registeredUsers:4,coreAllocatedBytes:400000,observedBytesPerUser:null,sampleQuality:'insufficient_sample',additionalUsers:{ordinary:37500,heavy:16300},performanceGuarantee:false,sampledAt:'2026-12-13T08:00:00Z'};
 before(async () => {
   server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
@@ -36,6 +39,9 @@ async function visit(file, options, run) {
     if (path.startsWith('/api/')) {
       requests.push({ path, search: url.search, method: req.method(), body: req.postData() && JSON.parse(req.postData()), headers: req.headers() });
       let data = path === '/api/account' ? { user: options.user ?? null } : path === '/api/watchlist' ? { ids: ['gold'] } : path === '/api/admin/stats' ? { users: 2, disabled: 0, sessions: 4, cliCredentials: 6 } : path === '/api/admin/users' ? { users: url.search ? [{ ...member, id: 'page-two', name: 'Second page' }] : [self, member], nextCursor: url.search ? null : 'opaque+/cursor' } : path === '/api/admin/audit' ? { events: [{ id: '1', actorId: admin.id, targetId: member.id, action: 'disable', createdAt: member.createdAt }], nextCursor: url.search ? null : '10' } : { ok: true };
+      if(path==='/api/admin/storage')data=storageFixture;
+      if(path==='/api/admin/operations')data=operationsFixture;
+      if(path==='/api/admin/capacity')data=capacityFixture;
       let status = 200;
       if (options.respond) ({ data = data, status = status } = await options.respond(path, req, data));
       try { return await req.respond({ status, contentType: 'application/json', body: JSON.stringify(data) }); } catch { /* A cancelled page may already be closed. */ }
@@ -191,4 +197,17 @@ test('admin: real 12-second wall-clock timeout aborts fetch without exposing dat
       release(); await page.click('#admin-language'); assert.match(await page.$eval('#admin-status', e => e.textContent), /timed out/);
     });
   } finally { release(); }
+});
+
+test('admin: operations separates provider storage and missing free usage from real account calibration',async()=>{
+ await visit('admin.html',{user:admin},async(page,requests)=>{await settled(page);assert.match(await page.$eval('#admin-storage',node=>node.textContent),/512|536/);assert.match(await page.$eval('#admin-platform',node=>node.textContent),/1,?024|1 GiB/);assert.match(await page.$eval('#admin-operations-status',node=>node.textContent),/正常/);assert.match(await page.$eval('#admin-platform',node=>node.textContent),/免费计划不可用/);assert.doesNotMatch(await page.$eval('#admin-platform',node=>node.textContent),/0 CU/);assert.match(await page.$eval('#admin-capacity',node=>node.textContent),/样本不足|模拟参考/);assert.ok(requests.some(row=>row.path==='/api/admin/capacity'));await page.click('#admin-language');assert.match(await page.$eval('#admin-platform',node=>node.textContent),/Unavailable on Free/);assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage}).includes('37500')),false);});
+});
+test('admin: operations warns on pause and explicitly labels stale provider data',async()=>{
+ await visit('admin.html',{user:admin,respond:path=>path==='/api/admin/storage'?{data:{...storageFixture,status:'paused'}}:path==='/api/admin/operations'?{data:{...operationsFixture,stale:true}}:{}},async page=>{await settled(page);assert.match(await page.$eval('#admin-operations-status',node=>node.textContent),/暂停/);assert.match(await page.$eval('#admin-platform',node=>node.textContent),/过期/);});
+});
+test('admin: unavailable operations does not break account management or expose diagnostics',async()=>{
+ await visit('admin.html',{user:admin,respond:path=>path==='/api/admin/storage'?{status:503,data:{error:'private provider diagnostic'}}:{}},async page=>{await settled(page);assert.equal(await page.$eval('#admin-content',node=>node.hidden),false);assert.match(await page.$eval('#admin-operations-status',node=>node.textContent),/暂不可用/);assert.equal(await page.$eval('body',node=>node.textContent.includes('private provider diagnostic')),false);});
+});
+test('admin: operations permission loss clears all private account data',async()=>{
+ await visit('admin.html',{user:admin,respond:path=>path==='/api/admin/storage'?{status:403}:{}},async page=>{await page.waitForFunction(()=>document.querySelector('#admin-status').dataset.state==='error');assert.equal(await page.$eval('#admin-content',node=>node.hidden),true);assert.equal(await page.$eval('body',(node,email)=>node.textContent.includes(email),member.email),false);});
 });
