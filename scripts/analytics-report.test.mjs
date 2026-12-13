@@ -69,6 +69,12 @@ test('Pages /cal/ resolves local config, then safely hands off without API or cr
 for (const canonical of ['http://unsafe.example.test', 'https://canonical.example.test/path', 'https://name:pass@canonical.example.test', 'javascript:alert(1)']) test(`reject unsafe canonical ${canonical}`, async () => {
   await visit({ canonical }, async (page, requests, external) => { await state(page, 'error'); assert.equal(summaries(requests).length, 0); assert.equal(requests.length, 1); assert.deepEqual(external, []); });
 });
+test('capacity-limited history remains readable and explicitly reports incomplete collection',async()=>{
+ await visit({respond:path=>path==='/api/analytics/config'?{data:{enabled:true,collectionEnabled:false,today:'2026-12-13',timezone:'Asia/Shanghai'}}:path==='/api/admin/analytics/summary'?{data:{...report,partial:true}}:{}},async page=>{
+  await state(page,'ready');assert.equal(await page.$eval('#analytics-pv',node=>node.textContent),'12');assert.match(await page.$eval('#analytics-status',node=>node.textContent),/受限|不完整/);
+ });
+});
+
 test('verified admin sees truthful totals and safe accessible tables with bounded request contract', async () => {
   await visit({}, async (page, requests) => {
     await state(page, 'ready'); assert.deepEqual(requests.map(r => r.path), ['/account-config.json', '/api/account', '/api/analytics/config', '/api/admin/analytics/summary']);
