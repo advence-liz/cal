@@ -63,6 +63,7 @@ for (const file of ['index.html', 'market.html']) for (const flag of [true, fals
     if (flag === true) {
       assert.equal(await page.$eval('.account-menu__actions a[href="admin.html"]', e => e.textContent), '管理后台');
       await page.click('#market-language, #languageToggle');
+      await page.waitForFunction(() => document.querySelector('.account-menu__actions a[href="admin.html"]')?.textContent === 'Admin console');
       assert.equal(await page.$eval('.account-menu__actions a[href="admin.html"]', e => e.textContent), 'Admin console');
     }
   });
