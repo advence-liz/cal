@@ -64,6 +64,11 @@ test('unknown hosts, foreign script scopes and privacy signals skip even configu
     const f=bootFixture({extra});await bootstrapAnalytics(f.options);await flush();assert.equal(f.requests.length,0);assert.equal(f.generated(),0);
   }
 });
+test('paused collection keeps the module enabled but does not generate visitors or send events',async()=>{
+ const f=bootFixture({extra:{request:async(target,init)=>{f.requests.push({url:String(target),init});return {ok:true,json:async()=>String(target).endsWith('account-config.json')?{origin:'https://moyu-calendar.onrender.com'}:{enabled:true,collectionEnabled:false}};}}});
+ await bootstrapAnalytics(f.options);await flush();assert.equal(f.requests.length,2);assert.equal(f.generated(),0);
+});
+
 test('an untrusted account origin never receives a configuration or pageview request',async()=>{
   const f=bootFixture({origin:'https://evil.example'});await bootstrapAnalytics(f.options);await flush();assert.equal(f.requests.length,1);assert.equal(f.generated(),0);
 });

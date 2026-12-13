@@ -18,6 +18,7 @@ export const ANALYTICS_CLOCK_SQL=`WITH clock AS (SELECT COALESCE($1::timestamptz
 export async function migrateAnalytics(pool){
   await pool.query(`CREATE TABLE IF NOT EXISTS cal_analytics_events (event_id UUID PRIMARY KEY,visitor_hash VARCHAR(64) NOT NULL,path VARCHAR(32) NOT NULL,referrer VARCHAR(253) NOT NULL DEFAULT '',occurred_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp())`);
   await pool.query('CREATE INDEX IF NOT EXISTS cal_analytics_events_time ON cal_analytics_events(occurred_at)');
+  await pool.query(`CREATE TABLE IF NOT EXISTS cal_analytics_coverage(day DATE PRIMARY KEY,reason TEXT NOT NULL CHECK(reason IN ('capacity','daily_limit','rate_limit')))`);
   await pool.query(`CREATE TABLE IF NOT EXISTS cal_analytics_limits (scope VARCHAR(64) NOT NULL,bucket TIMESTAMPTZ NOT NULL,calls INTEGER NOT NULL,PRIMARY KEY(scope,bucket))`);
 }
 function input(body){
@@ -32,11 +33,11 @@ export function analyticsRange(startDate,endDate,today){
   if(date(start)>date(end)||date(end)>current||date(start)<current-89*DAY)throw fail(400);
   return {startDate:start,endDate:end};
 }
-export function createAnalyticsApi({pool,enabled=false,production=false,origins=[],operationTimeout=8000,readOperationTimeout=12000,log=message=>console.warn(message)}){
+export function createAnalyticsApi({pool,storage,enabled=false,production=false,origins=[],operationTimeout=8000,readOperationTimeout=12000,log=message=>console.warn(message)}){
   const collecting=enabled===true&&production===true;
   const allowed=new Set(origins);
   for(const origin of allowed){const url=new URL(origin);if(url.origin!==origin||!(url.protocol==='https:'||url.protocol==='http:'&&['127.0.0.1','localhost'].includes(url.hostname)))throw Error('Invalid analytics origin');}
-  let working=0,stopped=false,cleanupJob=null;
+  let working=0,stopped=false,dailyPausedUntil=0;
   const active=new Set();
   const storageLog=(phase,error,attempt)=>{try{log(`Analytics storage failure phase=${phase} code=${storageCode(error)} attempt=${attempt}`);}catch{}};
   const onIdleError=error=>storageLog('idle',error,1);
@@ -88,21 +89,41 @@ export function createAnalyticsApi({pool,enabled=false,production=false,origins=
   }
   async function record(body){
     const event=input(body);if(!collecting||stopped)return;
-    await transaction(async client=>{
+    const limited = await transaction(async client=>{
       const {rows}=await client.query(ANALYTICS_CLOCK_SQL,[null]),clock=rows[0];
-      // Every instance acquires counters in the same order. All three limits
-      // and the event insertion commit together; rejected writes roll back.
-      for(const [scope,bucket,maximum]of [['global-minute',clock.minuteBucket,600],['global-day',clock.dayBucket,20000],[event.visitorHash,clock.minuteBucket,30]]){
+      let policy=storage?await storage.state(client):null,measured;
+      const reject=async reason=>{
+        if(reason==='daily_limit')dailyPausedUntil=new Date(clock.dayBucket).getTime()+DAY;
+        await client.query('ROLLBACK TO SAVEPOINT analytics_event');
+        if(measured)await storage.save(client,measured);
+        if(storage)await storage.limited(client,reason,clock.today);
+        else await client.query(`INSERT INTO cal_analytics_coverage VALUES($1::date,$2) ON CONFLICT(day) DO NOTHING`,[clock.today,reason]);
+        return true;
+      };
+      await client.query('SAVEPOINT analytics_event');
+      if(policy?.status==='paused')return reject('capacity');
+      // Rejected counters roll back, but coverage is committed separately in
+      // this transaction. All instances share the same daily counter lock.
+      for(const [scope,bucket,maximum]of [['global-minute',clock.minuteBucket,600],['global-day',clock.dayBucket,policy?.dailyLimit??2000],[event.visitorHash,clock.minuteBucket,30]]){
         const result=await client.query(`INSERT INTO cal_analytics_limits(scope,bucket,calls) VALUES($1,$2,1) ON CONFLICT(scope,bucket) DO UPDATE SET calls=cal_analytics_limits.calls+1 WHERE cal_analytics_limits.calls<$3 RETURNING calls`,[scope,bucket,maximum]);
-        if(!result.rowCount)throw fail(429);
+        if(!result.rowCount)return reject(scope==='global-day'?'daily_limit':'rate_limit');
+        if(storage&&scope==='global-day'&&Number(result.rows[0].calls)%100===1){
+          measured=await storage.measure(client);policy=measured;
+          if(policy.status==='paused')return reject('capacity');
+          if(Number(result.rows[0].calls)>policy.dailyLimit)return reject('daily_limit');
+          await storage.save(client,measured);
+        }
       }
       await client.query('INSERT INTO cal_analytics_events(event_id,visitor_hash,path,referrer,occurred_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(event_id) DO NOTHING',[event.eventId,event.visitorHash,event.path,event.referrer,clock.now]);
+      return false;
     });
+    if(limited)throw fail(429,'ANALYTICS_BUDGET_LIMITED');
   }
   async function summary(startDate,endDate){
     return transaction(async client=>{
       const {rows}=await client.query(ANALYTICS_CLOCK_SQL,[null]);const range=analyticsRange(startDate,endDate,rows[0].today),params=[range.startDate,range.endDate];
       const where=`occurred_at>=($1::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND occurred_at<(($2::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')`;
+      const pause = storage ? `OR NOT EXISTS(SELECT 1 FROM cal_storage_policy WHERE id=1) OR EXISTS(SELECT 1 FROM cal_storage_policy WHERE id=1 AND paused_since IS NOT NULL AND (paused_since AT TIME ZONE 'Asia/Shanghai')::date<=$2::date)` : '';
       const result=await client.query(`WITH filtered AS MATERIALIZED (
         SELECT visitor_hash,path,referrer,occurred_at FROM cal_analytics_events WHERE ${where}
       ), days AS (
@@ -115,12 +136,12 @@ export function createAnalyticsApi({pool,enabled=false,production=false,origins=
         SELECT path,count(*) AS pv,count(DISTINCT visitor_hash) AS uv FROM filtered GROUP BY path ORDER BY pv DESC,path LIMIT 50
       ), sources AS (
         SELECT referrer,count(*) AS pv,count(DISTINCT visitor_hash) AS uv FROM filtered GROUP BY referrer ORDER BY pv DESC,referrer LIMIT 50
-      ) SELECT count(*) AS pv,count(DISTINCT visitor_hash) AS uv,
+      ) SELECT count(*) AS pv,count(DISTINCT visitor_hash) AS uv, (EXISTS(SELECT 1 FROM cal_analytics_coverage WHERE day BETWEEN $1::date AND $2::date) ${pause}) AS partial,
         (SELECT COALESCE(json_agg(daily ORDER BY date),'[]'::json) FROM daily) AS daily,
         (SELECT COALESCE(json_agg(pages ORDER BY pv DESC,path),'[]'::json) FROM pages) AS pages,
         (SELECT COALESCE(json_agg(sources ORDER BY pv DESC,referrer),'[]'::json) FROM sources) AS sources FROM filtered`,params);
       const counts=row=>({...row,pv:Number(row.pv),uv:Number(row.uv)}),row=result.rows[0];
-      return {...range,timezone:'Asia/Shanghai',pv:Number(row.pv),uv:Number(row.uv),daily:row.daily.map(counts),pages:row.pages.map(counts),sources:row.sources.map(counts)};
+      return {...range,timezone:'Asia/Shanghai',partial:Boolean(row.partial),pv:Number(row.pv),uv:Number(row.uv),daily:row.daily.map(counts),pages:row.pages.map(counts),sources:row.sources.map(counts)};
     },true);
   }
   async function cleanup(){
@@ -131,9 +152,8 @@ export function createAnalyticsApi({pool,enabled=false,production=false,origins=
       await client.query(`DELETE FROM cal_analytics_limits WHERE (scope,bucket) IN (SELECT scope,bucket FROM cal_analytics_limits WHERE bucket<statement_timestamp()-INTERVAL '2 days' LIMIT 10000 FOR UPDATE SKIP LOCKED)`);
     });
   }
-  const schedule=()=>{if(!cleanupJob)cleanupJob=cleanup().catch(()=>{}).finally(()=>{cleanupJob=null;});};
   const ready=collecting?cleanup().catch(()=>{}):Promise.resolve();
-  const interval=collecting?setInterval(schedule,3600000):null;interval?.unref();
+  const interval=null; // No hourly polling that wakes a sleeping database.
   const router=express.Router();
   const boundary=(req,res,next)=>{
     res.set('Cache-Control','no-store');res.vary('Origin');
@@ -149,8 +169,8 @@ export function createAnalyticsApi({pool,enabled=false,production=false,origins=
     next();
   };
   router.use(boundary,express.json({limit:'4kb',strict:false}));
-  const handle=task=>async(req,res,next)=>{try{await task(req,res);}catch(error){if([400,429,503].includes(error.status))return res.status(error.status).json({error:error.status===400?'invalid_input':error.status===429?'busy':error.code==='ANALYTICS_DISABLED'?'analytics_disabled':'analytics_unavailable',...(error.status===503?{code:error.code==='ANALYTICS_DISABLED'?'ANALYTICS_DISABLED':'ANALYTICS_UNAVAILABLE'}:{})});next(error);}};
-  router.get('/config',(_req,res)=>res.json({enabled:collecting&&!stopped,timezone:'Asia/Shanghai',today:collecting&&!stopped?new Date(Date.now()+8*3600000).toISOString().slice(0,10):null}));
+  const handle=task=>async(req,res,next)=>{try{await task(req,res);}catch(error){if([400,429,503].includes(error.status))return res.status(error.status).json({error:error.status===400?'invalid_input':error.status===429?(error.code==='ANALYTICS_BUDGET_LIMITED'?'analytics_limited':'busy'):error.code==='ANALYTICS_DISABLED'?'analytics_disabled':'analytics_unavailable',...(error.code==='ANALYTICS_BUDGET_LIMITED'?{code:error.code}:{}),...(error.status===503?{code:error.code==='ANALYTICS_DISABLED'?'ANALYTICS_DISABLED':'ANALYTICS_UNAVAILABLE'}:{})});next(error);}};
+  router.get('/config',(_req,res)=>res.json({enabled:collecting&&!stopped,collectionEnabled:collecting&&!stopped&&Date.now()>=dailyPausedUntil&&(!storage||storage.collectionEnabled),timezone:'Asia/Shanghai',today:collecting&&!stopped?new Date(Date.now()+8*3600000).toISOString().slice(0,10):null}));
   router.post('/pageview',handle(async(req,res)=>{input(req.body);if(!['1','yes'].includes(String(req.headers.dnt||'').toLowerCase())&&req.headers['sec-gpc']!=='1')await record(req.body);res.status(204).end();}));
   router.use((_req,res)=>res.status(404).json({error:'not_found'}));
   return {

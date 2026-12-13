@@ -88,6 +88,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const github = { clientId: process.env.CAL_GITHUB_CLIENT_ID, clientSecret: process.env.CAL_GITHUB_CLIENT_SECRET };
     const configured = [origin, secret, databaseUrl, github.clientId, github.clientSecret];
     if (process.env.CAL_ANALYTICS_ENABLED !== undefined && !['true', 'false'].includes(process.env.CAL_ANALYTICS_ENABLED)) throw Error('Invalid analytics flag');
+    const storageOptions = {};
+    for (const [key, name] of [['databaseBudgetBytes', 'CAL_DB_STORAGE_BUDGET_BYTES'], ['analyticsBudgetBytes', 'CAL_ANALYTICS_STORAGE_BUDGET_BYTES']]) {
+      const value = process.env[name];
+      if (value !== undefined) { if (!/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value))) throw Error('Invalid storage budget'); storageOptions[key] = Number(value); }
+    }
     const analyticsEnabled = process.env.CAL_ANALYTICS_ENABLED === 'true';
     if (analyticsEnabled && !configured.every(Boolean)) throw Error('Analytics requires account database configuration');
     if ((process.env.CAL_ADMIN_GITHUB_ID || process.env.CAL_ADMIN_EMAIL) && !configured.every(Boolean)) throw Error('Administrator requires complete account configuration');
@@ -102,7 +107,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } else if (!['127.0.0.1', 'localhost'].includes(connection.hostname)) throw Error('Development requires a local test database');
       pool = new Pool({ connectionString: connection.href, max: 4, connectionTimeoutMillis: 5000, statement_timeout: 5000, query_timeout: 6000, idleTimeoutMillis: 10000 });
       pool.on('error', () => console.error('Account database connection unavailable.'));
-      ({ app: accountApp, stopAnalytics } = await createAccountApp({ pool, origin, webOrigin, secret, production, github, githubAdminId: process.env.CAL_ADMIN_GITHUB_ID || null, adminEmail: process.env.CAL_ADMIN_EMAIL || null, analyticsEnabled }));
+      ({ app: accountApp, stopAnalytics } = await createAccountApp({ pool, origin, webOrigin, secret, production, github, githubAdminId: process.env.CAL_ADMIN_GITHUB_ID || null, adminEmail: process.env.CAL_ADMIN_EMAIL || null, analyticsEnabled, storageOptions }));
     }
     server = await createServer({ accountApp, webOrigin, production });
     server.on('error', () => { console.error('Calendar service could not bind its port.'); void stop(1); });

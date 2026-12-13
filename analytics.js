@@ -45,7 +45,7 @@ export async function bootstrapAnalytics(options){
       if(!response.ok)throw Error('unavailable');return response.json();
     };
     const account=await get(new URL('account-config.json',script));if(account.origin!==ORIGIN)return null;
-    const config=await get(new URL('/api/analytics/config',ORIGIN));if(config.enabled!==true)return null;
+    const config=await get(new URL('/api/analytics/config',ORIGIN));if(config.enabled!==true||config.collectionEnabled===false)return null;
     const track=createPageviewTracker({...options,production:true,hostname:page.hostname,basePath:base,send:async event=>{
       const response=await options.request(new URL('/api/analytics/pageview',ORIGIN),{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',keepalive:true,signal:AbortSignal.timeout(3000),headers:{'Content-Type':'application/json'},body:JSON.stringify(event)});
       if(!response.ok)throw Error('unavailable');

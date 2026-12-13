@@ -23,7 +23,7 @@ function validRange(start, end) {
 }
 const counts = row => row && Number.isSafeInteger(row.pv) && row.pv >= 0 && Number.isSafeInteger(row.uv) && row.uv >= 0 && row.uv <= row.pv;
 function validateReport(data, start, end) {
-  if (!data || data.timezone !== 'Asia/Shanghai' || data.startDate !== start || data.endDate !== end || !counts(data)
+  if (!data || (data.partial !== undefined && typeof data.partial !== 'boolean') || data.timezone !== 'Asia/Shanghai' || data.startDate !== start || data.endDate !== end || !counts(data)
     || !Array.isArray(data.daily) || data.daily.length > 90 || !data.daily.every(row => counts(row) && Number.isFinite(day(row.date)) && row.date >= start && row.date <= end)
     || !Array.isArray(data.pages) || data.pages.length > 50 || !data.pages.every(row => counts(row) && typeof row.path === 'string' && row.path.length <= 2048)
     || !Array.isArray(data.sources) || data.sources.length > 50 || !data.sources.every(row => counts(row) && typeof row.referrer === 'string' && row.referrer.length <= 2048)) throw Error('Invalid report');
@@ -33,7 +33,7 @@ function message() {
   const messages = {
     loading: ['正在验证管理员权限…', 'Verifying admin access…'],
     pending: ['正在读取统计… 可取消等待。', 'Loading analytics… You can cancel waiting.'],
-    ready: ['管理员权限已验证，统计已更新。', 'Admin access verified. Analytics updated.'],
+    ready: snapshot?.partial ? ['统计已更新；部分日期采集受限，访问量并不完整。', 'Analytics updated; collection was limited on some dates. Counts are incomplete.'] : ['管理员权限已验证，统计已更新。', 'Admin access verified. Analytics updated.'],
     guest: ['请先在主站登录，再返回此页验证权限。', 'Sign in on the main site, then return to verify access.'],
     denied: ['此页仅限通过 GitHub 登录且邮箱匹配并已验证的管理员。', 'Admin access requires GitHub sign-in and a matching verified email.'],
     redirecting: ['正在前往主站私有统计页…', 'Opening private analytics on the main site…'],

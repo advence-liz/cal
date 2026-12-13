@@ -117,6 +117,13 @@ test('administrator identity alone cannot silently start an unauthenticated serv
   assert.doesNotMatch(output, /424242/u);
 });
 
+test('storage budgets reject invalid values before starting an unconfigured service',async()=>{
+ for(const key of ['CAL_DB_STORAGE_BUDGET_BYTES','CAL_ANALYTICS_STORAGE_BUDGET_BYTES'])for(const value of ['0','-1','1.5','NaN','9007199254740992']){
+  const env={...process.env};for(const name of [...accountKeys,'CAL_DB_STORAGE_BUDGET_BYTES','CAL_ANALYTICS_STORAGE_BUDGET_BYTES'])delete env[name];env[key]=value;
+  const child=spawn(process.execPath,['server.mjs'],{env,stdio:['ignore','pipe','pipe'],timeout:10000});let output='';child.stdout.on('data',chunk=>output+=chunk);child.stderr.on('data',chunk=>output+=chunk);const [code]=await once(child,'exit');assert.equal(code,1);assert.match(output,/startup failed/);
+ }
+});
+
 test('analytics opt-in requires full account configuration and rejects ambiguous flags', async () => {
   for (const flag of ['true', 'TRUE', '1', '']) {
     const env = { ...process.env };
