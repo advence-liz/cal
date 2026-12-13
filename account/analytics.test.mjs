@@ -76,7 +76,8 @@ test('real browser retry omits existing cookies and records one PostgreSQL event
  await clear();const express=(await import('express')).default;const puppeteer=(await import('puppeteer')).default;const {readFile}=await import('node:fs/promises');const {createAnalyticsApi}=await import('./analytics.mjs');
  const app=express(),listener=createServer(app);listener.listen(0,'127.0.0.1');await once(listener,'listening');const local=`http://127.0.0.1:${listener.address().port}`;
  const received=[];const analytics=createAnalyticsApi({pool,enabled:true,production:true,origins:[local]});await analytics.ready;app.use('/api/analytics',(req,_res,next)=>{received.push({cookie:req.headers.cookie,referer:req.headers.referer});next();},analytics.router);app.get('/',(_req,res)=>res.type('html').send('<!doctype html><title>Analytics fixture</title>'));app.get('/analytics.js',async(_req,res)=>res.type('js').send(await readFile(new URL('../analytics.js',import.meta.url),'utf8')));
- const browser=await puppeteer.launch();try{
+ let browser;try{
+  browser=await puppeteer.launch({args:['--no-sandbox']});
   const page=await browser.newPage();await page.goto(`${local}/?email=private`);await page.setCookie({name:'account-fixture',value:'must-not-be-collected',url:local});
   const result=await page.evaluate(async()=>{
    const {bootstrapAnalytics}=await import('/analytics.js');const outcomes=[],attempts=[];let failFirst=true;
@@ -85,7 +86,7 @@ test('real browser retry omits existing cookies and records one PostgreSQL event
     const response=await fetch(path,init);if(path==='/api/analytics/pageview'){attempts.push(JSON.parse(init.body).eventId);outcomes.push(response.status);if(failFirst){failFirst=false;throw Error('simulate lost acknowledgement');}}return response;
    }});track('/index.html');const deadline=Date.now()+5000;while(outcomes.length<2){if(Date.now()>deadline)throw Error('No browser telemetry');await new Promise(resolve=>setTimeout(resolve,10));}return {outcomes,attempts};
   });assert.equal(received.length,3);assert.ok(received.every(headers=>headers.cookie===undefined&&headers.referer===undefined));assert.deepEqual(result.outcomes,[204,204]);assert.equal(result.attempts[0],result.attempts[1]);const {rows}=await pool.query('SELECT * FROM cal_analytics_events');assert.equal(rows.length,1);assert.equal(rows[0].referrer,'search.example.org');
- }finally{await browser.close();await analytics.stop();await new Promise(resolve=>listener.close(resolve));}
+ }finally{try{await browser?.close();}finally{try{await analytics.stop();}finally{await new Promise(resolve=>listener.close(resolve));}}}
 });
 
 test('production public pageview records once across duplicate retries without storing account identifiers',async()=>{
