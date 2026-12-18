@@ -268,6 +268,10 @@ export async function testMarket(browser, base) {
     await page.click('[data-favorite-id="sp500"]');
     await page.click('#market-filter-favorites');
     assert.equal((await page.$$('#market-overview tbody tr:not([hidden])')).length, 4);
+    for (const selector of ['#market-refresh', '#market-filter-all', '#market-gold-grams']) {
+      const height = await page.$eval(selector, el => el.getBoundingClientRect().height);
+      assert.ok(height >= 44, `${selector} mobile touch target is ${height}px`);
+    }
     assert.deepEqual(errors, []);
     console.log('✓ market — 12 instruments, treasury BP/dates, favorites/persistence/blocked storage, gold weight/FX failure, charts, language and offline states');
   } finally { await page.close(); }
