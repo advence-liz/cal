@@ -88,15 +88,21 @@ export async function testCurrency(browser, base) {
     assert.match(await page.$eval('#fxFrom option[value="JPY"]', el => el.textContent), /Japanese yen/);
     assert.match(await page.$eval('#fxStatus', el => el.textContent), /daily reference/);
     assert.equal(await page.$eval('#fxResult', el => el.textContent), `${format(7 / 150, 'en')} USD`);
+    assert.equal(await page.$eval('#fxSwap', el => el.getAttribute('aria-label')), 'Swap currencies');
+    assert.match(await page.$eval('#fxSwap', el => el.textContent), /Swap/);
 
     for (const invalid of ['-1', '']) {
       await setAmount(invalid);
       assert.equal(await page.$eval('#fxResult', el => el.textContent), '—');
       assert.match(await page.$eval('#fxStatus', el => el.textContent), /valid amount/);
+      assert.equal(await page.$eval('#fxAmount', el => el.getAttribute('aria-invalid')), 'true');
+      assert.equal(await page.$eval('#fxStatus', el => el.dataset.kind), 'error');
     }
     await setAmount('0');
     assert.equal(await page.$eval('#fxResult', el => el.textContent), '0.00 USD');
     await setAmount('7');
+    assert.equal(await page.$eval('#fxAmount', el => el.getAttribute('aria-invalid')), 'false');
+    assert.equal(await page.$eval('#fxStatus', el => el.dataset.kind), 'ready');
 
     await page.evaluate(() => {
       window.__now = Date.parse('2026-12-10T00:00:01Z');
@@ -126,6 +132,10 @@ export async function testCurrency(browser, base) {
 
     for (const width of [1600, 1280, 390, 320]) {
       await page.setViewport({ width, height: 1000 });
+      const minHeight = width <= 820 ? 44 : 40;
+      for (const selector of ['#fxAmount', '#fxFrom', '#fxTo', '#fxSwap']) {
+        assert.ok(await page.$eval(selector, (el, min) => el.getBoundingClientRect().height >= min, minHeight), `${selector} touch target at ${width}`);
+      }
       for (const theme of ['light', 'dark']) {
         await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `overflow ${width}/${theme}`);

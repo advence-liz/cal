@@ -63,8 +63,9 @@ const staticText = {
   activityLabel: ['按活动筛选宜办的日子', 'Filter suitable dates by activity'], findActivity: ['找最近一天 →', 'Find next date →'],
   marketTitle: ['市场行情', 'Markets'], marketLink: ['查看全部行情', 'View all markets'],
   marketDelay: ['可能延迟', 'May be delayed'],
-  fxTitle: ['汇率计算', 'Currency converter'], fxAmount: ['金额：', 'Amount:'], fxFrom: ['从：', 'From:'], fxTo: ['到：', 'To:'], fxSwap: ['互换币种', 'Swap currencies'],
-  fxNote: ['采用 Currency API 日频参考快照；日期为 UTC 发布日，不是实时换汇价或市场报价时间。当日快照未发布、离线或更新失败时暂停换算；不含手续费。', 'Uses Currency API daily reference snapshots. Dates are UTC publication dates, not live exchange rates or market quote times. Conversion pauses offline, on refresh failure, or until the current UTC publication is available. Excludes fees.'],
+  fxTitle: ['汇率计算', 'Currency converter'], fxAmount: ['金额：', 'Amount:'], fxFrom: ['从：', 'From:'], fxTo: ['到：', 'To:'],
+  fxSwap: ['⇄ 互换', '⇄ Swap'], fxSwapLabel: ['互换币种', 'Swap currencies'],
+  fxNote: ['采用日频参考快照，不含手续费；离线、跨 UTC 发布日或更新失败时暂停换算。', 'Daily reference snapshot, excluding fees. Conversion pauses offline, across the UTC publication day, or after a failed update.'],
   legacyNote: ['术语和详细解释保留中文原文。', 'Traditional terms and detailed notes are shown in Chinese.'],
 };
 export function translateStatic(root) {
