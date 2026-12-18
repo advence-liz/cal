@@ -4,7 +4,7 @@ services:
     runtime: static
     buildCommand: node scripts/build-static.mjs
     staticPublishPath: ./dist
-    autoDeployTrigger: checksPass
+    autoDeployTrigger: commit
     routes:
       - type: rewrite
         source: /api/*
