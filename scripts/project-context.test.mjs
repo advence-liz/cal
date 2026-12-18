@@ -204,7 +204,10 @@ test('preview uses an allocated loopback port, cleans up, and leaves an occupied
 test('Render uses one calendar backend for MCP and optional accounts', async () => {
   const blueprint = await read('render.yaml');
   assert.equal((blueprint.match(/runtime: node/gu) ?? []).length, 1);
-  assert.equal((blueprint.match(/autoDeployTrigger: checksPass/gu) ?? []).length, 2);
+  assert.equal((blueprint.match(/autoDeployTrigger: commit/gu) ?? []).length, 1, 'Static site deploys on commit');
+  assert.equal((blueprint.match(/autoDeployTrigger: checksPass/gu) ?? []).length, 1, 'Backend keeps checksPass');
+  assert.match(blueprint, /name: moyu-calendar\n(?:.*\n)*?\s+autoDeployTrigger: commit/u);
+  assert.match(blueprint, /name: moyu-calendar-mcp\n(?:.*\n)*?\s+autoDeployTrigger: checksPass/u);
   assert.match(blueprint, /buildCommand: npm ci --omit=dev\n/u);
   assert.doesNotMatch(blueprint, /npm ci --omit=dev && node scripts\/build-static/u);
   assert.match(blueprint, /source: \/api\/\*\s+destination: https:\/\/moyu-calendar-mcp\.onrender\.com\/api\/\*/u);
