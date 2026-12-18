@@ -45,7 +45,7 @@
   #market-search-form label:not(.market-search-field) { flex: 1; }
   #market-search-form select { width: 100%; }
   .market-search-result { align-items: start; flex-direction: column; gap: .5rem; }
-  .market-discovery button, .market-search-examples button, #market-refresh, .market-gold-weight input { min-height: 44px; }
+  .market-discovery button, .market-search-examples button { min-height: 44px; }
 }
 .market-dashboard { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; margin-bottom: 1.25rem; }
 .market-overview, .market-gold-converter { min-width: 0; padding: 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
@@ -175,6 +175,7 @@
   .market-watchlist ul { display: flex; gap: .15rem; flex-wrap: wrap; }
   .market-watchlist a { min-height: 44px; }
   .market-detail { padding-inline: .7rem; }
+  #market-refresh, .market-gold-weight input { min-height: 44px; }
 }
 
 .account-password h2 { margin: 0 0 .65rem; font-size: 1rem; }
