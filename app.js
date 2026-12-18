@@ -20,6 +20,7 @@ import { ACTIVITY_TERM_INFO } from './almanac-info.js';
 import { AUTO_CLOCK_ZONE, CLOCK_ZONES, clockPreferences, clockZonesFor, clockDetails, regionClock } from './region-clock.js';
 import { LANGUAGE_KEY, activityName, dateLabel, daysLabel, english, getLanguage, holidayLabel, setLanguage, t, translateStatic } from './i18n.js';
 import { coveredDays, DEFAULT_HORIZON_DAYS, suggestHolidayOpportunities, yearsInRange, groupDateRanges } from './bridge-plan.js';
+import { setupCurrencyConverter } from './currency.js';
 
 // 微信内置浏览器允许缩放时，用户一旦双指缩放就会弹出微信自己的缩放控件
 // （这是 WeChat WebView 的行为，控件本身我们改不了）。只对微信 UA 关掉
@@ -843,6 +844,7 @@ function renderRegionClock() {
   $('regionClocks').setAttribute('aria-label', t(`时区对比，以${baseCity}为基准`, `Time zone comparison, relative to ${baseCity}`));
   clock.classList.toggle('clock-strip--multiple', readings.length > 1);
   clock.hidden = false;
+  window.dispatchEvent(new CustomEvent('cal:clock-zones', { detail: { zones } }));
 }
 
 function updateClockSelection() {
@@ -1011,6 +1013,7 @@ async function init() {
     if (Object.hasOwn(REGIONS, saved)) state.region = saved;
     state.clockZones = clockPreferences(localStorage.getItem(CLOCK_ZONE_KEY));
   } catch { /* use the default region and language */ }
+  setupCurrencyConverter();
   const today = todayStr();
   state.today = today;
   const date = parseDate(today);

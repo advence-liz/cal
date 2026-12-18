@@ -49,8 +49,9 @@ export async function testMarket(browser, base) {
     await page.goto(base.origin, {waitUntil:'domcontentloaded'});
     const link = '.tools > .market-card:first-child a[href="market.html"]';
     assert.equal((await page.$$(link)).length, 1);
-    assert.equal((await page.$$('.tools > .market-card + .tool-card #countForm')).length, 1);
-    assert.equal((await page.$$('.tools > .market-card + .tool-card + .tool-card #addForm')).length, 1);
+    assert.equal((await page.$$('.tools > .market-card + .tool-card.currency-card #fxForm')).length, 1);
+    assert.equal((await page.$$('.tools > .currency-card + .tool-card #countForm')).length, 1);
+    assert.equal((await page.$$('.tools > .currency-card + .tool-card + .tool-card #addForm')).length, 1);
     assert.equal((await page.$$('#statusBar + main.main')).length, 1);
     await page.$eval(link, el => el.scrollIntoView({block:'center'}));
     await page.waitForFunction(() => document.querySelector('.market-home-row dd')?.textContent === '3,618.89');

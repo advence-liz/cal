@@ -7,6 +7,7 @@ import { testMarket } from './test-market.mjs';
 import { testClocks } from './test-clocks.mjs';
 import { testDiscovery } from './test-discovery.mjs';
 import { testFriendLinks } from './test-friend-links.mjs';
+import { testCurrency } from './test-currency.mjs';
 
 const PORT = process.env.TEST_PORT || 8080;
 const url = new URL(`http://localhost:${PORT}/tests.html`);
@@ -61,6 +62,13 @@ try {
   await testDiscovery(browser, url);
 } catch (err) {
   console.error('✗ discovery browser flow', err);
+  allOk = false;
+}
+
+try {
+  await testCurrency(browser, url);
+} catch (err) {
+  console.error('✗ currency browser flow', err);
   allOk = false;
 }
 

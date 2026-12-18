@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const shell = [
   'index.html', 'guide.html', 'guide.js', 'cli.html', 'cli-approval.js', 'cli.css', 'admin.html', 'admin.js', 'admin.css', 'analytics.js', 'analytics.html', 'analytics-report.js', 'analytics-report.css', 'market.html', 'market.js', 'market-discovery.js', 'market-data.js', 'market.css', 'watchlist.js', 'account-password.js', 'account-config.json',
-  'styles.css', 'app.js', 'i18n.js', 'region-clock.js', 'calendar.js',
+  'styles.css', 'app.js', 'currency.js', 'i18n.js', 'region-clock.js', 'calendar.js',
   'workday.js', 'holidays.js', 'bridge-plan.js', 'lunar-adapter.js', 'almanac-info.js',
   'robots.txt', 'sitemap.xml', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'service-worker.js', 'sw-register.js',
   'vendor/lunar.js', 'vendor/LICENSE-lunar', 'data/yiji-overrides.js',

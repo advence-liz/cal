@@ -51,5 +51,17 @@ export async function runTests() {
     eq(clockDetails('US', new Date('2026-03-08T07:00:00Z')).offsetMinutes, -240);
     eq(clockDetails('GB', new Date('2026-07-01T12:00:00Z')).offsetMinutes, 60);
   });
+  await checkAsync('汇率默认范围由时钟时区映射为货币，并对齐首个时区', async () => {
+    const { clockZoneCurrencies, defaultCurrencyPair } = await import('./region-clock.js');
+    eq(clockZoneCurrencies(['CN']), ['CNY']);
+    eq(clockZoneCurrencies(['CN', 'US', 'IN']), ['CNY', 'USD', 'INR']);
+    eq(clockZoneCurrencies(['FR', 'DE', 'US_WEST']), ['EUR', 'USD']);
+    eq(clockZoneCurrencies(['UTC']), ['USD']);
+    eq(clockZoneCurrencies(['invalid']), ['USD']);
+    eq(defaultCurrencyPair(['CNY']), { from: 'CNY', to: 'USD' });
+    eq(defaultCurrencyPair(['CNY', 'USD', 'INR']), { from: 'CNY', to: 'USD' });
+    eq(defaultCurrencyPair(['USD', 'EUR']), { from: 'USD', to: 'EUR' });
+    eq(defaultCurrencyPair(['USD']), { from: 'USD', to: 'CNY' });
+  });
   return results;
 }

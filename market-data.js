@@ -145,6 +145,66 @@ async function fetchOffshore(options) {
   }
   throw failure;
 }
+export const FX_CURRENCIES = {
+  CNY: ['人民币', 'Chinese yuan'],
+  USD: ['美元', 'US dollar'],
+  EUR: ['欧元', 'Euro'],
+  JPY: ['日元', 'Japanese yen'],
+  GBP: ['英镑', 'British pound'],
+  HKD: ['港币', 'Hong Kong dollar'],
+  SGD: ['新加坡元', 'Singapore dollar'],
+  AUD: ['澳元', 'Australian dollar'],
+  CAD: ['加拿大元', 'Canadian dollar'],
+  CHF: ['瑞士法郎', 'Swiss franc'],
+  NZD: ['新西兰元', 'New Zealand dollar'],
+  KRW: ['韩元', 'South Korean won'],
+  TWD: ['新台币', 'New Taiwan dollar'],
+  THB: ['泰铢', 'Thai baht'],
+  MYR: ['林吉特', 'Malaysian ringgit'],
+  IDR: ['印尼盾', 'Indonesian rupiah'],
+  PHP: ['菲律宾比索', 'Philippine peso'],
+  VND: ['越南盾', 'Vietnamese dong'],
+  INR: ['印度卢比', 'Indian rupee'],
+  ZAR: ['南非兰特', 'South African rand'],
+  BRL: ['巴西雷亚尔', 'Brazilian real'],
+  SAR: ['沙特里亚尔', 'Saudi riyal'],
+  AED: ['阿联酋迪拉姆', 'UAE dirham'],
+  TRY: ['土耳其里拉', 'Turkish lira'],
+  MXN: ['墨西哥比索', 'Mexican peso'],
+  RUB: ['俄罗斯卢布', 'Russian ruble'],
+};
+// The same Currency API snapshot is a daily reference: only the current UTC
+// publication is accepted, and only curated fiat currencies are exposed.
+export function parseFxSnapshot(payload, now = Date.now()) {
+  if (!validDate(payload?.date) || payload.date !== new Date(now).toISOString().slice(0, 10)) return null;
+  const usd = payload?.usd;
+  if (!usd || typeof usd !== 'object' || usd.usd !== 1) return null;
+  const rates = {};
+  for (const code of Object.keys(FX_CURRENCIES)) {
+    const value = code === 'USD' ? 1 : number(usd[code.toLowerCase()]);
+    if (Number.isFinite(value) && value > 0) rates[code] = value;
+  }
+  return Object.keys(rates).length >= 2 ? { date: payload.date, rates } : null;
+}
+export function convertFx(amount, from, to, rates) {
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  const fromRate = rates?.[from], toRate = rates?.[to];
+  if (!(fromRate > 0) || !(toRate > 0) || !Number.isFinite(fromRate) || !Number.isFinite(toRate)) return null;
+  const value = amount / fromRate * toRate;
+  return Number.isFinite(value) ? value : null;
+}
+export async function fetchFxSnapshot(options = {}) {
+  let failure;
+  for (const url of OFFSHORE_REFERENCE_URLS) {
+    options.signal?.throwIfAborted();
+    try {
+      const snapshot = parseFxSnapshot(JSON.parse(new TextDecoder().decode(await request(url, options))), options.now ?? Date.now());
+      if (!snapshot) throw Error('Current UTC publication of FX rates unavailable');
+      return snapshot;
+    } catch (error) { failure = error; }
+  }
+  throw failure;
+}
 export function parseHistory(payload, code) {
   if (payload?.code !== 0) return [];
   const rows = payload.data?.[code]?.day;

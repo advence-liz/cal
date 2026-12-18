@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, fetchHistory, fetchQuotes, convertGold, parseTreasuryYields, instrumentFor, validInstrumentIds, parseSuggestions, exactInstruments, MAX_FAVORITES, quoteAgeDays, fetchSuggestions } from '../market-data.js';
+import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, fetchHistory, fetchQuotes, convertGold, parseTreasuryYields, instrumentFor, validInstrumentIds, parseSuggestions, exactInstruments, MAX_FAVORITES, quoteAgeDays, fetchSuggestions, FX_CURRENCIES, parseFxSnapshot, convertFx, fetchFxSnapshot } from '../market-data.js';
 
 function indexRow(code, last = '24026.10', previous = '23826.04') {
   const f = Array(34).fill('0');
@@ -296,4 +296,68 @@ test('invalid data never creates invented points', () => {
   assert.deepEqual(parseHistory({code:0, data:{wrong:{day:[['2026-12-08','1','2']]}}}, 'us.INX'), []);
   assert.deepEqual(parseHistory({code:1,data:{'us.INX':{day:[['2026-12-08','1','2']]}}}, 'us.INX'), []);
   assert.equal(parseTencent('v_us.INX="";').size, 0);
+});
+
+const fxNow = Date.parse('2026-12-09T12:00:00Z');
+const fxPayload = (date = '2026-12-09', overrides = {}) => ({
+  date,
+  usd: { usd: 1, cny: 7, cnh: 7.01, eur: 0.5, jpy: 150, gbp: 0.8, sgd: 1.3, inr: 80, ...overrides },
+});
+test('FX snapshot keeps only supported positive rates and requires the current UTC publication', () => {
+  const snap = parseFxSnapshot(fxPayload(), fxNow);
+  assert.equal(snap.date, '2026-12-09');
+  assert.equal(snap.rates.USD, 1);
+  assert.equal(snap.rates.CNY, 7);
+  assert.equal(snap.rates.EUR, 0.5);
+  assert.equal(snap.rates.JPY, 150);
+  assert.equal(snap.rates.BTC, undefined, 'crypto keys are ignored even if upstream includes them');
+  assert.equal(parseFxSnapshot(fxPayload('2026-12-08'), fxNow), null, 'stale publication is rejected');
+  assert.equal(parseFxSnapshot(fxPayload('2026-12-09', { usd: 0.9, cny: 7 }), fxNow), null, 'base must be USD=1');
+  assert.equal(parseFxSnapshot(fxPayload('2026-12-09', { cny: 0, cnh: 0, eur: -1, jpy: '', gbp: 'NaN', sgd: 0, inr: -2 }), fxNow), null, 'USD alone is not a usable snapshot');
+  assert.equal(parseFxSnapshot({ date: '2026-12-09', eur: { usd: 1, cny: 7 } }, fxNow), null);
+  assert.equal(parseFxSnapshot(null, fxNow), null);
+  for (const code of ['CNY', 'USD', 'EUR', 'JPY', 'GBP', 'HKD', 'SGD', 'AUD', 'CAD', 'CHF', 'NZD', 'KRW', 'TWD', 'THB', 'MYR', 'IDR', 'PHP', 'VND', 'INR', 'ZAR', 'BRL', 'SAR', 'AED', 'TRY', 'MXN', 'RUB']) {
+    assert.ok(FX_CURRENCIES[code], `missing currency metadata for ${code}`);
+  }
+});
+test('FX conversion crosses through USD and rejects invalid amounts or missing rates', () => {
+  const rates = { USD: 1, CNY: 7, EUR: 0.5 };
+  assert.ok(Math.abs(convertFx(7, 'CNY', 'EUR', rates) - 0.5) < 1e-12);
+  assert.ok(Math.abs(convertFx(2, 'EUR', 'CNY', rates) - 28) < 1e-12);
+  assert.equal(convertFx(10, 'CNY', 'CNY', rates), 10);
+  assert.equal(convertFx(0, 'CNY', 'EUR', rates), 0);
+  for (const args of [[-1, 'CNY', 'EUR'], [NaN, 'CNY', 'EUR'], [Infinity, 'CNY', 'EUR'], [1, 'CNY', 'JPY'], [1, 'XXX', 'EUR']]) {
+    assert.equal(convertFx(args[0], args[1], args[2], rates), null);
+  }
+  assert.equal(convertFx(1, 'CNY', 'EUR', null), null);
+  assert.equal(convertFx(1, 'CNY', 'EUR', { USD: 1, CNY: 0, EUR: 0.5 }), null);
+});
+test('FX snapshot falls back once to the CDN and rejects failed or stale fallbacks', async () => {
+  const urls = [];
+  const snap = await fetchFxSnapshot({ now: fxNow, fetcher: async url => {
+    urls.push(String(url));
+    return urls.length === 1 ? new Response('', { status: 503 }) : Response.json(fxPayload());
+  } });
+  assert.equal(urls.length, 2);
+  assert.equal(new URL(urls[0]).hostname, 'latest.currency-api.pages.dev');
+  assert.equal(new URL(urls[1]).hostname, 'cdn.jsdelivr.net');
+  assert.equal(snap.rates.EUR, 0.5);
+  let count = 0;
+  await assert.rejects(fetchFxSnapshot({ now: fxNow, fetcher: async () => {
+    count++;
+    if (count === 1) throw Error('network');
+    return Response.json(fxPayload('2026-12-08'));
+  } }), /unavailable/);
+  assert.equal(count, 2);
+});
+test('cancelling a primary FX snapshot request never starts the fallback', async () => {
+  const controller = new AbortController();
+  let count = 0;
+  await assert.rejects(fetchFxSnapshot({ now: fxNow, signal: controller.signal, fetcher: async (url, options) => {
+    count++;
+    controller.abort();
+    assert.equal(options.signal.aborted, true);
+    throw options.signal.reason;
+  } }));
+  assert.equal(count, 1);
 });
