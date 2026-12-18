@@ -10,9 +10,10 @@ test('static output preserves the existing PWA without publishing backend code o
   const dest = await mkdtemp(join(tmpdir(), 'moyu-static-'));
   try {
     await buildStatic(dest);
-    for (const path of ['index.html', 'guide.html', 'guide.js', 'app.js', 'styles.css', 'manifest.json', 'service-worker.js', 'vendor/lunar.js']) {
+    for (const path of ['index.html', 'guide.html', 'guide.js', 'app.js', 'currency.js', 'styles.css', 'manifest.json', 'service-worker.js', 'vendor/lunar.js']) {
       assert.ok((await stat(join(dest, path))).isFile(), path);
     }
+    assert.ok((await readFile(join(dest, 'service-worker.js'), 'utf8')).includes("'./currency.js'"), 'currency.js is precached');
     const home = await readFile(join(dest, 'index.html'), 'utf8');
     assert.match(home, /href="market\.html"/);
     const marketAssets = ['market.html', 'market.js', 'market-discovery.js', 'market-data.js', 'market.css', 'watchlist.js'];

@@ -864,6 +864,40 @@ body {
 }
 .tool-card button:hover { filter: brightness(0.95); }
 
+.currency-card label select {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  background: var(--panel);
+  color: var(--text);
+}
+.currency-card :is(input, select, button):focus-visible {
+  outline: 2px solid var(--today);
+  outline-offset: 2px;
+}
+.currency-card .fx-swap {
+  padding: 0.3rem 0.7rem;
+  background: var(--alt-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.currency-card .result { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fx-rate {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fx-rate:empty,
+#fxDate:empty { display: none; }
+.currency-card #fxScope,
+.currency-card #fxStatus,
+.currency-card #fxDate { margin: 0.4rem 0 0; overflow-wrap: anywhere; }
+.currency-card > small.hint { display: block; margin-top: 0.5rem; }
+
 .result {
   display: block;
   margin-top: 0.6rem;

@@ -35,6 +35,34 @@ export function clockZonesFor(region, preferences) {
   return [...new Set(preferences.map(zone => clockZoneFor(region, zone)))];
 }
 
+// Currency scope for the exchange-rate calculator follows the displayed clock
+// time zones. UTC has no national currency, so it maps to the USD reference.
+export const TIME_ZONE_CURRENCIES = {
+  'Asia/Shanghai': 'CNY',
+  'America/New_York': 'USD',
+  'Asia/Singapore': 'SGD',
+  'Asia/Tokyo': 'JPY',
+  'Europe/London': 'GBP',
+  'Europe/Paris': 'EUR',
+  'Africa/Johannesburg': 'ZAR',
+  'America/Los_Angeles': 'USD',
+  'Europe/Berlin': 'EUR',
+  'Asia/Kolkata': 'INR',
+  'America/Sao_Paulo': 'BRL',
+  'Australia/Sydney': 'AUD',
+  'Asia/Riyadh': 'SAR',
+  UTC: 'USD',
+};
+export function clockZoneCurrencies(zones) {
+  const currencies = [...new Set(zones.map(zone => TIME_ZONE_CURRENCIES[CLOCK_ZONES[zone]?.timeZone]).filter(Boolean))];
+  return currencies.length ? currencies : ['USD'];
+}
+export function defaultCurrencyPair(currencies) {
+  const list = [...new Set((currencies ?? []).filter(code => typeof code === 'string' && code))];
+  const from = list[0] ?? 'USD';
+  return { from, to: list.find(code => code !== from) ?? (from === 'USD' ? 'CNY' : 'USD') };
+}
+
 const detailFormatters = new Map();
 export function clockDetails(region, instant = new Date()) {
   if (!detailFormatters.has(region)) {

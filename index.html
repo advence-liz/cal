@@ -30,7 +30,7 @@
     "isAccessibleForFree": true
   }
   </script>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self' https://moyu-calendar.onrender.com https://cdn.jsdelivr.net https://qt.gtimg.cn; frame-src https://www.tradingview-widget.com; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://avatars.githubusercontent.com; connect-src 'self' https://moyu-calendar.onrender.com https://latest.currency-api.pages.dev https://cdn.jsdelivr.net https://qt.gtimg.cn; frame-src https://www.tradingview-widget.com; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self';">
   <meta name="theme-color" content="#fafafa">
   <meta name="color-scheme" content="light dark">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -187,6 +187,22 @@
           <span id="market-home-status" data-i18n="marketDelay">可能延迟</span>
           <a href="market.html" data-i18n="marketLink">查看全部行情</a>
         </div>
+      </article>
+
+      <article class="tool-card currency-card" id="currencyCard">
+        <h3 data-i18n="fxTitle">汇率计算</h3>
+        <p class="hint" id="fxScope"></p>
+        <form id="fxForm">
+          <label><span data-i18n="fxAmount">金额：</span><input id="fxAmount" type="number" inputmode="decimal" min="0" step="any" value="1" required></label>
+          <label><span data-i18n="fxFrom">从：</span><select id="fxFrom"></select></label>
+          <label><span data-i18n="fxTo">到：</span><select id="fxTo"></select></label>
+          <button type="button" id="fxSwap" class="fx-swap" data-i18n-label="fxSwap" aria-label="互换币种">⇄</button>
+        </form>
+        <output class="result" id="fxResult">—</output>
+        <p class="fx-rate" id="fxRate"></p>
+        <p class="hint" id="fxStatus" role="status" aria-live="polite"></p>
+        <p class="hint" id="fxDate"></p>
+        <small class="hint" data-i18n="fxNote">采用 Currency API 日频参考快照；日期为 UTC 发布日，不是实时换汇价或市场报价时间。当日快照未发布、离线或更新失败时暂停换算；不含手续费。</small>
       </article>
 
       <article class="tool-card">
