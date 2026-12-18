@@ -193,16 +193,16 @@
         <h3 data-i18n="fxTitle">汇率计算</h3>
         <p class="hint" id="fxScope"></p>
         <form id="fxForm">
-          <label><span data-i18n="fxAmount">金额：</span><input id="fxAmount" type="number" inputmode="decimal" min="0" step="any" value="1" required></label>
-          <label><span data-i18n="fxFrom">从：</span><select id="fxFrom"></select></label>
-          <label><span data-i18n="fxTo">到：</span><select id="fxTo"></select></label>
-          <button type="button" id="fxSwap" class="fx-swap" data-i18n-label="fxSwap" aria-label="互换币种">⇄</button>
+          <label><span data-i18n="fxAmount">金额：</span><input id="fxAmount" type="number" inputmode="decimal" min="0" step="any" value="1" required aria-describedby="fxStatus"></label>
+          <label><span data-i18n="fxFrom">从：</span><select id="fxFrom" aria-describedby="fxScope"></select></label>
+          <label><span data-i18n="fxTo">到：</span><select id="fxTo" aria-describedby="fxScope"></select></label>
+          <button type="button" id="fxSwap" class="fx-swap" data-i18n="fxSwap" data-i18n-label="fxSwapLabel">⇄ 互换</button>
         </form>
-        <output class="result" id="fxResult">—</output>
+        <output class="result" id="fxResult" aria-live="polite">—</output>
         <p class="fx-rate" id="fxRate"></p>
         <p class="hint" id="fxStatus" role="status" aria-live="polite"></p>
         <p class="hint" id="fxDate"></p>
-        <small class="hint" data-i18n="fxNote">采用 Currency API 日频参考快照；日期为 UTC 发布日，不是实时换汇价或市场报价时间。当日快照未发布、离线或更新失败时暂停换算；不含手续费。</small>
+        <small class="hint" data-i18n="fxNote">采用日频参考快照，不含手续费；离线、跨 UTC 发布日或更新失败时暂停换算。</small>
       </article>
 
       <article class="tool-card">
@@ -219,7 +219,7 @@
         <h3 data-i18n="addTitle">N 个工作日后</h3>
         <form id="addForm">
           <label><span data-i18n="start">起：</span><input type="date" name="start" required></label>
-          <label>N：<input type="number" name="n" required step="1" value="5"></label>
+          <label><span>N：</span><input type="number" name="n" required step="1" value="5"></label>
           <button type="submit" data-i18n="calculate">计算</button>
         </form>
         <output class="result" id="addResult"></output>

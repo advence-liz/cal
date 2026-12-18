@@ -70,10 +70,16 @@ export function setupCurrencyConverter() {
 
   function render() {
     if (state.lang !== getLanguage()) rebuildOptions();
+    const setStatus = (message, kind = 'info') => {
+      status.textContent = message;
+      status.dataset.kind = kind;
+    };
     scope.textContent = t(
       `默认范围跟随时钟时区：${state.currencies.join('、')}（可手动调整）`,
       `Default range follows the clock time zones: ${state.currencies.join(', ')}. You can adjust it.`,
     );
+    card.setAttribute('aria-busy', String(state.loading));
+    amount.setAttribute('aria-invalid', 'false');
     const snapshot = activeSnapshot();
     const expired = Boolean(state.snapshot && state.snapshot.date !== todayUtc());
     result.textContent = '—';
@@ -82,41 +88,42 @@ export function setupCurrencyConverter() {
       ? t(`数据发布日期 (UTC)：${state.snapshot.date}`, `Publication date (UTC): ${state.snapshot.date}`)
       : '';
     if (!navigator.onLine) {
-      status.textContent = t('离线，暂不换算；联网后自动更新。', 'Offline; conversion is paused until reconnected.');
+      setStatus(t('离线，暂不换算；联网后自动更新。', 'Offline; conversion is paused until reconnected.'), 'error');
       return;
     }
     if (expired) {
-      status.textContent = t('汇率已跨 UTC 发布日，暂不换算；等待当日快照。', 'FX publication expired at UTC rollover. Conversion paused until today’s snapshot.');
+      setStatus(t('汇率已跨 UTC 发布日，暂不换算；等待当日快照。', 'FX publication expired at UTC rollover. Conversion paused until today’s snapshot.'), 'error');
       return;
     }
     if (state.error) {
-      status.textContent = t('汇率更新失败，暂不换算。', 'FX update failed. Conversion paused.');
+      setStatus(t('汇率更新失败，暂不换算。', 'FX update failed. Conversion paused.'), 'error');
       return;
     }
     if (!snapshot) {
-      status.textContent = state.loading ? t('正在获取汇率…', 'Loading FX rates…') : t('汇率数据暂不可用。', 'FX reference unavailable.');
+      setStatus(state.loading ? t('正在获取汇率…', 'Loading FX rates…') : t('汇率数据暂不可用。', 'FX reference unavailable.'), state.loading ? 'info' : 'error');
       return;
     }
     if (!(snapshot.rates[state.from] > 0) || !(snapshot.rates[state.to] > 0)) {
-      status.textContent = t('所选币种暂无参考汇率。', 'Reference rate unavailable for the selected currency.');
+      setStatus(t('所选币种暂无参考汇率。', 'Reference rate unavailable for the selected currency.'), 'error');
       return;
     }
     if (!Number.isFinite(amount.valueAsNumber) || amount.valueAsNumber < 0) {
-      status.textContent = t('请输入不小于 0 的有效金额。', 'Enter a valid amount of 0 or more.');
+      amount.setAttribute('aria-invalid', 'true');
+      setStatus(t('请输入不小于 0 的有效金额。', 'Enter a valid amount of 0 or more.'), 'error');
       return;
     }
     const value = convertFx(amount.valueAsNumber, state.from, state.to, snapshot.rates);
     const unit = convertFx(1, state.from, state.to, snapshot.rates);
     const inverse = convertFx(1, state.to, state.from, snapshot.rates);
     if (value == null || unit == null || inverse == null) {
-      status.textContent = t('金额过大或无法换算。', 'Amount too large or cannot be converted.');
+      amount.setAttribute('aria-invalid', 'true');
+      setStatus(t('金额过大或无法换算。', 'Amount too large or cannot be converted.'), 'error');
       return;
     }
     result.textContent = `${formatValue(value)} ${state.to}`;
     rate.textContent = `1 ${state.from} = ${formatValue(unit)} ${state.to} · 1 ${state.to} = ${formatValue(inverse)} ${state.from}`;
-    status.textContent = state.loading
-      ? t('正在更新，当前为上次参考值。', 'Updating; showing the previous reference.')
-      : t('Currency API 日频参考，非实时换汇价。', 'Currency API daily reference, not a live exchange rate.');
+    if (state.loading) setStatus(t('正在更新，当前为上次参考值。', 'Updating; showing the previous reference.'), 'info');
+    else setStatus(t('Currency API 日频参考，非实时换汇价。', 'Currency API daily reference, not a live exchange rate.'), 'ready');
   }
 
   function schedule() {

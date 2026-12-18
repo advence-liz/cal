@@ -22,7 +22,9 @@
 #market-search-form { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
 #market-search-form label { display: grid; gap: .3rem; min-width: 0; font-size: .78rem; color: var(--muted); }
 .market-search-field { flex: 1 1 220px; }
-.market-discovery input, .market-discovery select, .market-discovery button { min-height: 40px; min-width: 0; padding: .45rem .65rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: .85rem; }
+.market-discovery input, .market-discovery select, .market-discovery button { min-height: 40px; min-width: 0; padding: .45rem .65rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: .9375rem; }
+.market-discovery input, .market-discovery select { font-size: 1rem; }
+.market-discovery button:active, #market-refresh:active { transform: translateY(1px); }
 .market-discovery input { width: 100%; }
 .market-discovery button { cursor: pointer; }
 .market-discovery button[type="submit"] { color: var(--market-accent); background: var(--market-tint); border-color: currentColor; }
@@ -30,7 +32,7 @@
 .market-discovery :is(button,input,select):focus-visible { outline: 2px solid var(--market-accent); outline-offset: 3px; }
 .market-discovery .hint { font-size: .78rem; line-height: 1.6; }
 .market-search-examples { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; color: var(--muted); font-size: .8rem; }
-.market-search-examples button { min-height: 32px; padding: .2rem .55rem; font-size: .78rem; }
+.market-search-examples button { min-height: 32px; padding: .2rem .55rem; font-size: .8125rem; }
 #market-search-results { padding: 0; margin: 0; list-style: none; }
 .market-search-result { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-block: .8rem; border-top: 1px solid var(--border); }
 .market-search-result > div:first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -43,7 +45,7 @@
   #market-search-form label:not(.market-search-field) { flex: 1; }
   #market-search-form select { width: 100%; }
   .market-search-result { align-items: start; flex-direction: column; gap: .5rem; }
-  .market-discovery button { min-height: 44px; }
+  .market-discovery button, .market-search-examples button, #market-refresh, .market-gold-weight input { min-height: 44px; }
 }
 .market-dashboard { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; margin-bottom: 1.25rem; }
 .market-overview, .market-gold-converter { min-width: 0; padding: 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
@@ -91,6 +93,7 @@
 .market-overview button:disabled { opacity: .6; cursor: not-allowed; }
 .market-overview button { min-height: 36px; padding: .3rem .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: .75rem; cursor: pointer; }
 .market-overview button[aria-pressed="true"] { background: var(--market-tint); color: var(--market-accent); border-color: currentColor; }
+.market-overview button:active { transform: translateY(1px); }
 .market-overview table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .85rem; }
 .market-overview th, .market-overview td { padding: .65rem .25rem; text-align: right; vertical-align: middle; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .market-overview thead th { color: var(--muted); font-size: .75rem; font-weight: 500; }
@@ -107,7 +110,12 @@
 #market-gold-per-gram { font-size: 2rem; font-weight: 650; }
 .market-gold-rate span, .market-gold-weight, .market-gold-total { font-size: .85rem; }
 .market-gold-weight { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.market-gold-weight input { min-width: 0; width: 8rem; min-height: 40px; padding: .45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
+.market-gold-weight input { min-width: 0; width: 8rem; min-height: 40px; padding: .45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: 1rem; }
+.market-gold-weight input:focus-visible,
+.market-gold-method summary:focus-visible,
+#market-refresh:focus-visible,
+.market-overview :is(button, a):focus-visible { outline: 2px solid var(--market-accent); outline-offset: 2px; }
+.market-gold-method summary { display: inline-flex; align-items: center; min-height: 32px; }
 .market-gold-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; font-variant-numeric: tabular-nums; }
 #market-gold-times { white-space: pre-line; }
 .market-gold-method { font-size: .78rem; line-height: 1.6; }
@@ -131,7 +139,8 @@
 #market-daily { margin-block: .4rem; font-variant-numeric: tabular-nums; }
 #market-quote-time { margin-block: .25rem; }
 .market-quote-controls { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-#market-refresh { background: var(--panel); color: var(--text); border: 1px solid var(--border); padding: .4rem .75rem; border-radius: 6px; cursor: pointer; }
+#market-refresh { background: var(--panel); color: var(--text); border: 1px solid var(--border); padding: .4rem .75rem; border-radius: 6px; min-height: 40px; font: inherit; font-size: .9375rem; cursor: pointer; }
+#market-refresh:hover { background: var(--hover); }
 #market-refresh:disabled { opacity: .55; cursor: wait; }
 .market-chart { margin-top: 1.25rem; }
 .market-chart h3 { font-size: .9rem; font-weight: 600; }
