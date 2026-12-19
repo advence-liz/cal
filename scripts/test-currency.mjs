@@ -12,6 +12,11 @@ export async function testCurrency(browser, base) {
   await page.evaluateOnNewDocument(() => {
     window.__now = Date.parse('2026-12-09T12:00:00Z');
     Date.now = () => window.__now;
+    const originalSetTimeout = window.setTimeout;
+    window.setTimeout = (fn, ms, ...args) => {
+      if (ms === 15 * 60 * 1000) window.__fxPoll = fn;
+      return originalSetTimeout.call(window, fn, ms, ...args);
+    };
   });
   await page.setRequestInterception(true);
   page.on('request', request => {
@@ -108,11 +113,25 @@ export async function testCurrency(browser, base) {
       window.__now = Date.parse('2026-12-10T00:00:01Z');
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await page.waitForFunction(() => /publication expired/.test(document.querySelector('#fxStatus').textContent));
-    assert.equal(await page.$eval('#fxResult', el => el.textContent), '—');
+    await page.waitForFunction(() => /latest published snapshot/.test(document.querySelector('#fxStatus').textContent));
+    assert.match(await page.$eval('#fxDate', el => el.textContent), /2026-12-09/);
+    assert.equal(await page.$eval('#fxResult', el => el.textContent), `${format(7 / 150, 'en')} USD`);
+    assert.equal(await page.evaluate(() => typeof window.__fxPoll), 'function', 'an older publication schedules a poll for the next snapshot');
     publicationDate = '2026-12-10';
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.evaluate(() => window.__fxPoll());
     await page.waitForFunction(() => document.querySelector('#fxDate').textContent.includes('2026-12-10'));
+    await page.waitForFunction(() => document.querySelector('#fxResult').textContent !== '—');
+    assert.doesNotMatch(await page.$eval('#fxStatus', el => el.textContent), /latest published snapshot/);
+
+    await page.evaluate(() => {
+      window.__now = Date.parse('2026-12-12T00:00:01Z');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForFunction(() => /over 48 hours old/.test(document.querySelector('#fxStatus').textContent));
+    assert.equal(await page.$eval('#fxResult', el => el.textContent), '—');
+    publicationDate = '2026-12-12';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(() => document.querySelector('#fxDate').textContent.includes('2026-12-12'));
     await page.waitForFunction(() => document.querySelector('#fxResult').textContent !== '—');
 
     await page.setOfflineMode(true);

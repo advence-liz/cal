@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, fetchHistory, fetchQuotes, convertGold, parseTreasuryYields, instrumentFor, validInstrumentIds, parseSuggestions, exactInstruments, MAX_FAVORITES, quoteAgeDays, fetchSuggestions, FX_CURRENCIES, parseFxSnapshot, convertFx, fetchFxSnapshot } from '../market-data.js';
+import { INSTRUMENTS, parseTencent, parseOffshore, parseHistory, fetchHistory, fetchQuotes, convertGold, parseTreasuryYields, instrumentFor, validInstrumentIds, parseSuggestions, exactInstruments, MAX_FAVORITES, quoteAgeDays, fetchSuggestions, FX_CURRENCIES, parseFxSnapshot, convertFx, fetchFxSnapshot, isFreshFxPublication } from '../market-data.js';
 
 function indexRow(code, last = '24026.10', previous = '23826.04') {
   const f = Array(34).fill('0');
@@ -56,17 +56,21 @@ test('CNH rejects CNY-only, wrong-base and invalid snapshots instead of inventin
   assert.equal(parseOffshore({date:'2026-12-09',eur:{usd:1,cnh:6.7}}, offshoreNow), null);
   assert.equal(parseOffshore({date:'2026-12-09',usd:{usd:.9,cnh:6.7}}, offshoreNow), null);
 });
-test('UTC rollover pauses conversion until the current publication is available', async () => {
-  const now = Date.parse('2026-12-10T00:00:01Z');
-  assert.equal(parseOffshore(offshore(), now), null);
-  assert.equal(parseOffshore(offshore(6.7, '2026-12-11'), now), null);
-  const stale = await fetchQuotes({now,instruments:offshoreSelection,fetcher:async () => Response.json(offshore())});
+test('CNH keeps the previous publication after UTC rollover and expires it at 48 hours', async () => {
+  const rolled = Date.parse('2026-12-10T00:00:01Z');
+  assert.equal(parseOffshore(offshore(), rolled).asOf, '2026-12-09');
+  assert.equal(parseOffshore(offshore(6.7, '2026-12-11'), rolled), null);
+  const kept = await fetchQuotes({now:rolled,instruments:offshoreSelection,fetcher:async () => Response.json(offshore())});
+  assert.equal(kept.quotes.get('usd-cnh').asOf, '2026-12-09');
+  const expiredAt = Date.parse('2026-12-11T00:00:01Z');
+  assert.equal(parseOffshore(offshore(), expiredAt), null);
+  const stale = await fetchQuotes({now:expiredAt,instruments:offshoreSelection,fetcher:async () => Response.json(offshore())});
   assert.equal(stale.quotes.has('usd-cnh'), false);
-  const fresh = await fetchQuotes({now,instruments:offshoreSelection,fetcher:async () => Response.json(offshore(6.7, '2026-12-10'))});
+  const fresh = await fetchQuotes({now:expiredAt,instruments:offshoreSelection,fetcher:async () => Response.json(offshore(6.7, '2026-12-10'))});
   assert.equal(fresh.quotes.get('usd-cnh').asOf, '2026-12-10');
 });
 test('CNH falls back once on transport, HTTP, malformed or invalid primary data', async () => {
-  for (const primary of [() => {throw Error('network');}, () => new Response('', {status:503}), () => new Response('{bad'), () => Response.json(offshore(0)), () => Response.json(offshore(6.6, '2026-12-08'))]) {
+  for (const primary of [() => {throw Error('network');}, () => new Response('', {status:503}), () => new Response('{bad'), () => Response.json(offshore(0)), () => Response.json(offshore(6.6, '2026-12-07'))]) {
     const urls = [];
     const result = await fetchQuotes({now:offshoreNow,instruments:offshoreSelection,fetcher:async url => {
       urls.push(String(url));
@@ -81,7 +85,7 @@ test('a stale fallback cannot turn a failed FX refresh into a successful gold co
   let count = 0;
   const result = await fetchQuotes({now:offshoreNow,instruments:offshoreSelection,fetcher:async () => {
     if (++count === 1) throw Error('network');
-    return Response.json(offshore(6.6, '2026-12-08'));
+    return Response.json(offshore(6.6, '2026-12-07'));
   }});
   assert.equal(count, 2);
   assert.equal(result.quotes.has('usd-cnh'), false);
@@ -303,7 +307,7 @@ const fxPayload = (date = '2026-12-09', overrides = {}) => ({
   date,
   usd: { usd: 1, cny: 7, cnh: 7.01, eur: 0.5, jpy: 150, gbp: 0.8, sgd: 1.3, inr: 80, ...overrides },
 });
-test('FX snapshot keeps only supported positive rates and requires the current UTC publication', () => {
+test('FX snapshot keeps only supported positive rates and requires a current publication within 48 hours', () => {
   const snap = parseFxSnapshot(fxPayload(), fxNow);
   assert.equal(snap.date, '2026-12-09');
   assert.equal(snap.rates.USD, 1);
@@ -311,7 +315,9 @@ test('FX snapshot keeps only supported positive rates and requires the current U
   assert.equal(snap.rates.EUR, 0.5);
   assert.equal(snap.rates.JPY, 150);
   assert.equal(snap.rates.BTC, undefined, 'crypto keys are ignored even if upstream includes them');
-  assert.equal(parseFxSnapshot(fxPayload('2026-12-08'), fxNow), null, 'stale publication is rejected');
+  assert.equal(parseFxSnapshot(fxPayload('2026-12-08'), fxNow).date, '2026-12-08', 'previous UTC publication within 48 hours is accepted');
+  assert.equal(parseFxSnapshot(fxPayload('2026-12-07'), fxNow), null, 'publication older than 48 hours is rejected');
+  assert.equal(parseFxSnapshot(fxPayload('2026-12-10'), fxNow), null, 'future publication is rejected');
   assert.equal(parseFxSnapshot(fxPayload('2026-12-09', { usd: 0.9, cny: 7 }), fxNow), null, 'base must be USD=1');
   assert.equal(parseFxSnapshot(fxPayload('2026-12-09', { cny: 0, cnh: 0, eur: -1, jpy: '', gbp: 'NaN', sgd: 0, inr: -2 }), fxNow), null, 'USD alone is not a usable snapshot');
   assert.equal(parseFxSnapshot({ date: '2026-12-09', eur: { usd: 1, cny: 7 } }, fxNow), null);
@@ -346,9 +352,18 @@ test('FX snapshot falls back once to the CDN and rejects failed or stale fallbac
   await assert.rejects(fetchFxSnapshot({ now: fxNow, fetcher: async () => {
     count++;
     if (count === 1) throw Error('network');
-    return Response.json(fxPayload('2026-12-08'));
+    return Response.json(fxPayload('2026-12-07'));
   } }), /unavailable/);
   assert.equal(count, 2);
+});
+test('FX publication freshness window is 48 hours from the start of its UTC day', () => {
+  assert.equal(isFreshFxPublication('2026-12-09', fxNow), true);
+  assert.equal(isFreshFxPublication('2026-12-08', fxNow), true);
+  assert.equal(isFreshFxPublication('2026-12-07', fxNow), false);
+  assert.equal(isFreshFxPublication('2026-12-10', fxNow), false);
+  assert.equal(isFreshFxPublication('invalid', fxNow), false);
+  assert.equal(isFreshFxPublication('2026-12-09', Date.parse('2026-12-11T00:00:00Z')), true);
+  assert.equal(isFreshFxPublication('2026-12-09', Date.parse('2026-12-11T00:00:01Z')), false);
 });
 test('cancelling a primary FX snapshot request never starts the fallback', async () => {
   const controller = new AbortController();
@@ -360,4 +375,55 @@ test('cancelling a primary FX snapshot request never starts the fallback', async
     throw options.signal.reason;
   } }));
   assert.equal(count, 1);
+});
+test('a slow primary FX snapshot is hedged by the CDN and aborts the loser', async () => {
+  const urls = [];
+  let primaryAborted = false;
+  const snap = await fetchFxSnapshot({ now: fxNow, hedgeDelayMs: 20, timeoutMs: 500, fetcher: (url, options) => {
+    urls.push(String(url));
+    if (new URL(String(url)).hostname === 'latest.currency-api.pages.dev') {
+      return new Promise((_, reject) => options.signal.addEventListener('abort', () => {
+        primaryAborted = true;
+        reject(options.signal.reason);
+      }));
+    }
+    return Promise.resolve(Response.json(fxPayload()));
+  } });
+  assert.equal(urls.length, 2);
+  assert.equal(new URL(urls[0]).hostname, 'latest.currency-api.pages.dev');
+  assert.equal(new URL(urls[1]).hostname, 'cdn.jsdelivr.net');
+  assert.equal(snap.rates.EUR, 0.5);
+  assert.equal(primaryAborted, true);
+});
+test('a fast primary FX snapshot never starts the CDN fallback', async () => {
+  let count = 0;
+  await fetchFxSnapshot({ now: fxNow, hedgeDelayMs: 20, timeoutMs: 200, fetcher: async () => {
+    count++;
+    return Response.json(fxPayload());
+  } });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(count, 1);
+});
+test('slow FX sources share one deadline instead of sequential timeouts', async () => {
+  const urls = [];
+  const started = Date.now();
+  await assert.rejects(fetchFxSnapshot({ now: fxNow, hedgeDelayMs: 20, timeoutMs: 80, fetcher: (url, options) => {
+    urls.push(String(url));
+    return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
+  } }));
+  assert.equal(urls.length, 2);
+  assert.ok(Date.now() - started < 300, 'fallback attempts must overlap rather than wait for sequential timeouts');
+});
+test('cancelling a hedged FX snapshot request aborts both sources', async () => {
+  const controller = new AbortController();
+  const signals = [];
+  const pending = fetchFxSnapshot({ now: fxNow, hedgeDelayMs: 10, timeoutMs: 500, signal: controller.signal, fetcher: (url, options) => {
+    signals.push(options.signal);
+    return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
+  } });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(signals.length, 2);
+  controller.abort();
+  await assert.rejects(pending, error => error.name === 'AbortError');
+  assert.ok(signals.every(signal => signal.aborted));
 });

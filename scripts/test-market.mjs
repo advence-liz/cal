@@ -34,7 +34,7 @@ export async function testMarket(browser, base) {
       ]}});
       if (['latest.currency-api.pages.dev', 'cdn.jsdelivr.net'].includes(url.hostname) && url.pathname.endsWith('/v1/currencies/usd.json')) {
         if (failQuotes || failOffshore || (failPrimary && url.hostname === 'latest.currency-api.pages.dev')) return request.abort();
-        return json({date:staleOffshore ? '2026-12-08' : publicationDay,usd:{usd:1,cnh:invalidOffshore ? 0 : 6.6762,cny:6.6746}});
+        return json({date:staleOffshore ? '2026-12-07' : publicationDay,usd:{usd:1,cnh:invalidOffshore ? 0 : 6.6762,cny:6.6746}});
       }
       if (url.hostname === 'web.ifzq.gtimg.cn') {
         const code = url.searchParams.get('param').split(',')[0];
@@ -195,14 +195,19 @@ export async function testMarket(browser, base) {
     });
     await page.click('#market-refresh');
     await page.waitForSelector('#market-refresh:not(:disabled)');
-    assert.equal(await page.evaluate(() => window.expireDelay), 12 * 60 * 60 * 1000);
+    assert.equal(await page.evaluate(() => window.expireDelay), 36 * 60 * 60 * 1000);
     await page.evaluate(() => { Date.now = () => Date.parse('2026-12-10T00:00:01Z'); window.expireFX(); });
+    assert.equal(await page.$eval('#market-gold-total', el => el.textContent), money(goldRate), 'the previous UTC publication remains usable within 48 hours');
+    assert.match(await page.$eval('#market-quote-status', el => el.textContent), /Latest published snapshot/);
+    await page.$eval('#market-gold-grams', el => {el.value='10';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    assert.equal(await page.$eval('#market-gold-total', el => el.textContent), money(goldRate * 10));
+    await page.evaluate(() => { Date.now = () => Date.parse('2026-12-11T00:00:01Z'); window.expireFX(); });
     assert.equal(await page.$eval('#market-gold-total', el => el.textContent), '—');
     assert.match(await page.$eval('#market-quote-status', el => el.textContent), /Reference expired/);
     assert.match(await page.$eval('tr[data-instrument="usd-cnh"] td:nth-child(3) small', el => el.textContent), /Reference expired/);
     await page.$eval('#market-gold-grams', el => {el.value='10';el.dispatchEvent(new Event('input',{bubbles:true}));});
     assert.equal(await page.$eval('#market-gold-total', el => el.textContent), '—', 'Editing weight cannot reuse an expired publication');
-    publicationDay = '2026-12-10';
+    publicationDay = '2026-12-11';
     await page.click('#market-refresh');
     await page.waitForSelector('#market-refresh:not(:disabled)');
     assert.equal(await page.$eval('#market-gold-total', el => el.textContent), money(goldRate * 10));
@@ -217,11 +222,11 @@ export async function testMarket(browser, base) {
       let rolled = false;
       Date.now = () => {
         if (document.querySelector('#market-gold-total').textContent !== '—') rolled = true;
-        return Date.parse(rolled ? '2026-12-10T00:00:00.001Z' : '2026-12-09T23:59:59.999Z');
+        return Date.parse(rolled ? '2026-12-11T00:00:00.001Z' : '2026-12-10T23:59:59.999Z');
       };
       repaint();
     });
-    assert.equal(await page.evaluate(() => window.expireDelay), 1, 'Expiry remains scheduled when rendering crosses midnight');
+    assert.equal(await page.evaluate(() => window.expireDelay), 1, 'Expiry remains scheduled when rendering reaches the 48-hour boundary');
     await page.waitForFunction(() => document.querySelector('#market-gold-total').textContent === '—');
     await page.evaluate(() => {Date.now=window.beforeRolloverNow;window.setTimeout=window.beforeRolloverTimeout;});
     await page.click('#market-refresh');

@@ -13,7 +13,7 @@ test('only three public documents load the tracker and explicitly allow the firs
 });
 test('the offline shell and static whitelist include tracker and private report assets but never API responses',async()=>{
  const source=await readFile(new URL('../scripts/build-static.mjs',import.meta.url),'utf8');assert.ok(source.includes("'analytics.js'"));assert.ok(source.includes("'analytics.html'"));assert.ok(source.includes("'analytics-report.js'"));
- const dest=await mkdtemp(join(tmpdir(),'cal-analytics-static-'));try{await buildStatic(dest);const shell=await readFile(join(dest,'service-worker.js'),'utf8');assert.match(shell,/cal-shell-v63/);
+ const dest=await mkdtemp(join(tmpdir(),'cal-analytics-static-'));try{await buildStatic(dest);const shell=await readFile(join(dest,'service-worker.js'),'utf8');assert.match(shell,/cal-shell-v64/);
  for(const file of ['analytics.js','analytics.html','analytics-report.js']){assert.ok((await stat(join(dest,file))).isFile());assert.ok(shell.includes(`'./${file}'`));}
  assert.match(shell,/\/api/);const privatePage=await readFile(join(dest,'analytics.html'),'utf8');assert.match(privatePage,/noindex/);assert.doesNotMatch(privatePage,/src="analytics\.js"/);
  }finally{await rm(dest,{recursive:true,force:true});}
