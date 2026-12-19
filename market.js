@@ -1,5 +1,5 @@
 import { LANGUAGE_KEY, setLanguage, getLanguage, t } from './i18n.js';
-import { INSTRUMENTS, fetchQuotes, fetchHistory, convertGold, instrumentFor, validInstrumentIds, MAX_FAVORITES, quoteAgeDays } from './market-data.js';
+import { INSTRUMENTS, fetchQuotes, fetchHistory, convertGold, instrumentFor, validInstrumentIds, MAX_FAVORITES, quoteAgeDays, FX_MAX_AGE_MS, isFreshFxPublication } from './market-data.js';
 import { createWatchlist } from './watchlist.js';
 import { setupDiscovery } from './market-discovery.js';
 import { setupPasswordMenu } from './account-password.js';
@@ -9,7 +9,7 @@ const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => root.dataset.theme || (darkScheme.matches ? 'dark' : 'light');
 const price = (instrument, value) => new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: instrument.digits, maximumFractionDigits: instrument.digits }).format(value);
 const make = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text !== undefined) el.textContent = text; return el; };
-const currentPublication = quote => quote?.asOf === new Date(Date.now()).toISOString().slice(0, 10);
+const freshPublication = quote => isFreshFxPublication(quote?.asOf);
 
 // One feed per page. At most two quote requests at once, never overlapping
 // refreshes; bounded requests, abort on hide/navigation, no persisted fake quotes.
@@ -20,7 +20,7 @@ function createFeed(render, instruments = INSTRUMENTS, afterRefresh = () => {}) 
   function paint() {
     clearTimeout(expiryTimer);
     const exchange = state.quotes.get('usd-cnh');
-    if (exchange && currentPublication(exchange)) expiryTimer = setTimeout(paint, Date.parse(`${exchange.asOf}T00:00:00Z`) + 86400000 - Date.now());
+    if (exchange && freshPublication(exchange)) expiryTimer = setTimeout(paint, Date.parse(`${exchange.asOf}T00:00:00Z`) + FX_MAX_AGE_MS - Date.now());
     render(state);
   }
   async function refresh() {
@@ -67,7 +67,13 @@ function quoteStatus(state, id) {
   if (state.missing.has(id)) return state.quotes.has(id) ? t('更新失败 · 保留上次报价', 'Update failed · Last quote') : t('报价暂不可用', 'Quote unavailable');
   if (!state.quotes.has(id)) return t('加载中…', 'Loading…');
   const instrument = instrumentFor(id);
-  if (instrument?.daily) return currentPublication(state.quotes.get(id)) ? t('日频参考 · 非实时汇率', 'Daily reference · Not live FX') : t('参考数据已过期 · 保留上次报价', 'Reference expired · Last quote');
+  if (instrument?.daily) {
+    const quote = state.quotes.get(id);
+    if (!isFreshFxPublication(quote?.asOf)) return t('参考数据已过期 · 保留上次报价', 'Reference expired · Last quote');
+    return quote.asOf === new Date(Date.now()).toISOString().slice(0, 10)
+      ? t('日频参考 · 非实时汇率', 'Daily reference · Not live FX')
+      : t('日频参考 · 最新已发布快照', 'Daily reference · Latest published snapshot');
+  }
   const label = instrument?.kind === 'yield' ? t('日频参考', 'Daily reference') : t('可能延迟', 'May be delayed');
   const days = quoteAgeDays(instrument,state.quotes.get(id));
   return days >= 3 ? `${label} · ${t(`源日期距今 ${days} 天（可能休市）`,`Source date ${days} days ago (market may be closed)`)}` : label;
@@ -353,7 +359,7 @@ function setupGoldConverter() {
   function render(state) {
     latestState = state;
     const gold = state.quotes.get('gold'), exchange = state.quotes.get('usd-cnh');
-    const expired = exchange && !currentPublication(exchange);
+    const expired = exchange && !freshPublication(exchange);
     const unavailable = expired || !navigator.onLine || ['gold', 'usd-cnh'].some(id => state.missing.has(id));
     const rate = !unavailable && gold && exchange ? convertGold(gold.price, exchange.price, 1) : null;
     const amount = rate ? convertGold(gold.price, exchange.price, grams.valueAsNumber) : null;
@@ -361,7 +367,7 @@ function setupGoldConverter() {
     perGram.textContent = rate ? format(rate.perGram) : '—';
     total.textContent = amount ? format(amount.total) : '—';
     if (!navigator.onLine) status.textContent = t('离线，暂不换算；联网后自动更新。', 'Offline; conversion is paused until reconnected.');
-    else if (expired) status.textContent = t('汇率已跨 UTC 发布日，暂不换算；等待当日快照。', 'FX publication expired at UTC rollover. Conversion paused until today’s snapshot.');
+    else if (expired) status.textContent = t('汇率快照已超过 48 小时未更新，暂不换算；等待最新快照。', 'FX snapshot is over 48 hours old. Conversion paused until a newer snapshot is available.');
     else if (unavailable) status.textContent = t('金价或汇率更新失败，暂不换算，避免混用新旧报价。', 'Gold or FX update failed. Conversion paused to avoid mixing old and new quotes.');
     else if (!rate) status.textContent = state.loading ? t('正在获取金价和汇率…', 'Loading gold and FX quotes…') : t('金价或离岸汇率暂不可用。', 'Gold or offshore FX quote unavailable.');
     else if (!amount) status.textContent = t('请输入大于 0 克的有效重量。', 'Enter a valid weight greater than 0 grams.');

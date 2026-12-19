@@ -87,7 +87,7 @@
         <p class="market-gold-total"><span data-market-en="Estimated value">估算总额</span><span><output id="market-gold-total">—</output> CNH</span></p>
         <p id="market-gold-status" class="hint" role="status" aria-live="polite"></p>
         <p id="market-gold-times" class="hint"></p>
-        <p class="hint" data-market-en="Uses Currency API daily offshore CNH snapshots. Dates are UTC publication dates, not market quote times or closes; upstream providers and sampling times are not disclosed. Conversion pauses until the current UTC publication is available. Not onshore CNY or a jewelry-store price; excludes fees, taxes and premiums.">采用 Currency API 离岸 CNH 日频参考快照；日期为 UTC 发布日，不是市场报价时间或收盘价，具体上游与采样时刻未披露。当日快照未发布时暂停换算。非在岸 CNY 或金店售价，不含工费、税费与溢价。</p>
+        <p class="hint" data-market-en="Uses Currency API daily offshore CNH snapshots. Dates are UTC publication dates, not market quote times or closes; upstream providers and sampling times are not disclosed. Accepts the latest published snapshot within 48 hours; conversion pauses when it is over 48 hours old or after a failed update. Not onshore CNY or a jewelry-store price; excludes fees, taxes and premiums.">采用 Currency API 离岸 CNH 日频参考快照；日期为 UTC 发布日，不是市场报价时间或收盘价，具体上游与采样时刻未披露。接受 48 小时内最新已发布快照，超过 48 小时或更新失败时暂停换算。非在岸 CNY 或金店售价，不含工费、税费与溢价。</p>
         <details class="market-gold-method">
           <summary data-market-en="How it is calculated">换算口径</summary>
           <p data-market-en="USD per troy ounce × CNH per USD ÷ 31.1034768 = CNH per gram. Multiply by weight for the estimate.">美元/金衡盎司 × CNH/美元 ÷ 31.1034768 = CNH/克，再乘克重得出估算总额。</p>

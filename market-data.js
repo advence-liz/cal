@@ -128,22 +128,77 @@ const OFFSHORE_REFERENCE_URLS = [
   'https://latest.currency-api.pages.dev/v1/currencies/usd.json',
   'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json',
 ];
+export const FX_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+const FX_FETCH_TIMEOUT_MS = 5000;
+const FX_HEDGE_DELAY_MS = 1200;
+// The publication date is UTC day granularity, so age is measured from the
+// start of that UTC day: today's snapshot is 0-24h old, yesterday's 24-48h.
+export function isFreshFxPublication(date, now = Date.now()) {
+  if (!validDate(date)) return false;
+  const age = now - Date.parse(`${date}T00:00:00Z`);
+  return age >= 0 && age <= FX_MAX_AGE_MS;
+}
 export function parseOffshore(payload, now = Date.now()) {
   const price = number(payload?.usd?.cnh);
-  if (!validDate(payload?.date) || payload.date !== new Date(now).toISOString().slice(0, 10) || payload.usd?.usd !== 1 || !(price > 0) || !Number.isFinite(price)) return null;
+  if (!isFreshFxPublication(payload?.date, now) || payload.usd?.usd !== 1 || !(price > 0) || !Number.isFinite(price)) return null;
   return { price, asOf: payload.date, previousClose: null, previousAsOf: null, change: null, changePercent: null };
 }
-async function fetchOffshore(options) {
-  let failure;
-  for (const url of OFFSHORE_REFERENCE_URLS) {
-    options.signal?.throwIfAborted();
-    try {
-      const quote = parseOffshore(JSON.parse(new TextDecoder().decode(await request(url, options))), options.now ?? Date.now());
-      if (!quote) throw Error('Current UTC publication of USD/CNH unavailable');
-      return quote;
-    } catch (error) { failure = error; }
-  }
-  throw failure;
+// Currency API publishes its daily snapshot at an irregular UTC hour, so the
+// previous publication stays usable until it is 48 hours old. Both mirrors are
+// hedged: if the primary is slow, the CDN fallback starts after a short delay,
+// and the first fresh success wins within one shared deadline.
+function fetchFxReference(parse, message, options = {}) {
+  const { signal, fetcher = fetch, now = Date.now(), timeoutMs = FX_FETCH_TIMEOUT_MS, hedgeDelayMs = FX_HEDGE_DELAY_MS } = options;
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason); return; }
+    const deadline = Date.now() + timeoutMs;
+    const controllers = [];
+    let settled = false, hedgeTimer, next = 0, active = 0, lastError;
+    const finish = (settle, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hedgeTimer);
+      signal?.removeEventListener('abort', onAbort);
+      const reason = signal?.aborted ? signal.reason : undefined;
+      for (const controller of controllers) if (!controller.signal.aborted) controller.abort(reason);
+      settle(value);
+    };
+    const onAbort = () => finish(reject, signal.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const start = () => {
+      if (settled || next >= OFFSHORE_REFERENCE_URLS.length) return;
+      const controller = new AbortController();
+      controllers.push(controller);
+      active++;
+      const remaining = Math.max(1, deadline - Date.now());
+      request(OFFSHORE_REFERENCE_URLS[next++], { fetcher, signal: controller.signal, timeoutMs: remaining })
+        .then(bytes => {
+          const value = parse(JSON.parse(new TextDecoder().decode(bytes)), now);
+          if (!value) throw Error(message);
+          finish(resolve, value);
+        })
+        .catch(error => {
+          active--;
+          if (settled) return;
+          lastError = error;
+          if (next < OFFSHORE_REFERENCE_URLS.length) {
+            clearTimeout(hedgeTimer);
+            start();
+          } else if (active === 0) {
+            finish(reject, lastError);
+          }
+        });
+    };
+    start();
+    if (OFFSHORE_REFERENCE_URLS.length > 1) {
+      hedgeTimer = setTimeout(() => {
+        if (!settled && next < OFFSHORE_REFERENCE_URLS.length) start();
+      }, Math.max(0, hedgeDelayMs));
+    }
+  });
+}
+function fetchOffshore(options = {}) {
+  return fetchFxReference(parseOffshore, 'Fresh USD/CNH publication unavailable', options);
 }
 export const FX_CURRENCIES = {
   CNY: ['人民币', 'Chinese yuan'],
@@ -173,10 +228,10 @@ export const FX_CURRENCIES = {
   MXN: ['墨西哥比索', 'Mexican peso'],
   RUB: ['俄罗斯卢布', 'Russian ruble'],
 };
-// The same Currency API snapshot is a daily reference: only the current UTC
-// publication is accepted, and only curated fiat currencies are exposed.
+// The same Currency API snapshot is a daily reference: only a publication
+// within the last 48 hours is accepted, and only curated fiat currencies are exposed.
 export function parseFxSnapshot(payload, now = Date.now()) {
-  if (!validDate(payload?.date) || payload.date !== new Date(now).toISOString().slice(0, 10)) return null;
+  if (!isFreshFxPublication(payload?.date, now)) return null;
   const usd = payload?.usd;
   if (!usd || typeof usd !== 'object' || usd.usd !== 1) return null;
   const rates = {};
@@ -193,17 +248,8 @@ export function convertFx(amount, from, to, rates) {
   const value = amount / fromRate * toRate;
   return Number.isFinite(value) ? value : null;
 }
-export async function fetchFxSnapshot(options = {}) {
-  let failure;
-  for (const url of OFFSHORE_REFERENCE_URLS) {
-    options.signal?.throwIfAborted();
-    try {
-      const snapshot = parseFxSnapshot(JSON.parse(new TextDecoder().decode(await request(url, options))), options.now ?? Date.now());
-      if (!snapshot) throw Error('Current UTC publication of FX rates unavailable');
-      return snapshot;
-    } catch (error) { failure = error; }
-  }
-  throw failure;
+export function fetchFxSnapshot(options = {}) {
+  return fetchFxReference(parseFxSnapshot, 'Fresh FX publication unavailable', options);
 }
 export function parseHistory(payload, code) {
   if (payload?.code !== 0) return [];
@@ -213,8 +259,9 @@ export function parseHistory(payload, code) {
   for (const row of rows) if (Array.isArray(row) && validDate(row[0]) && number(row[2]) > 0 && Number.isFinite(number(row[2]))) points.set(row[0], number(row[2]));
   return [...points].sort(([a], [b]) => a.localeCompare(b)).slice(-60).map(([date, close]) => ({ date, close }));
 }
-async function request(url, { fetcher = fetch, signal } = {}) {
-  const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000);
+async function request(url, { fetcher = fetch, signal, timeoutMs = 8000 } = {}) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetcher(url, { signal: combined, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw Error(`HTTP ${response.status}`);
   const bytes = await response.arrayBuffer();

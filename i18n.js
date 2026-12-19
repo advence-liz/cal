@@ -65,7 +65,7 @@ const staticText = {
   marketDelay: ['可能延迟', 'May be delayed'],
   fxTitle: ['汇率计算', 'Currency converter'], fxAmount: ['金额：', 'Amount:'], fxFrom: ['从：', 'From:'], fxTo: ['到：', 'To:'],
   fxSwap: ['⇄ 互换', '⇄ Swap'], fxSwapLabel: ['互换币种', 'Swap currencies'],
-  fxNote: ['采用日频参考快照，不含手续费；离线、跨 UTC 发布日或更新失败时暂停换算。', 'Daily reference snapshot, excluding fees. Conversion pauses offline, across the UTC publication day, or after a failed update.'],
+  fxNote: ['采用日频参考快照（最新已发布且不超过 48 小时），不含手续费；离线、快照超过 48 小时或更新失败时暂停换算。', 'Daily reference snapshot (latest published, up to 48 hours old), excluding fees. Conversion pauses offline, when the snapshot is over 48 hours old, or after a failed update.'],
   legacyNote: ['术语和详细解释保留中文原文。', 'Traditional terms and detailed notes are shown in Chinese.'],
 };
 export function translateStatic(root) {

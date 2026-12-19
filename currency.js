@@ -2,7 +2,7 @@
 // clock time zones (default: the holiday region's time zone), and conversions
 // use the same daily Currency API snapshot as the market page.
 import { getLanguage, t } from './i18n.js';
-import { FX_CURRENCIES, convertFx, fetchFxSnapshot } from './market-data.js';
+import { FX_CURRENCIES, convertFx, fetchFxSnapshot, isFreshFxPublication } from './market-data.js';
 import { clockZoneCurrencies, defaultCurrencyPair } from './region-clock.js';
 
 const todayUtc = () => new Date(Date.now()).toISOString().slice(0, 10);
@@ -66,7 +66,7 @@ export function setupCurrencyConverter() {
     toSelect.value = state.to;
   }
 
-  const activeSnapshot = () => state.snapshot && state.snapshot.date === todayUtc() ? state.snapshot : null;
+  const activeSnapshot = () => state.snapshot && isFreshFxPublication(state.snapshot.date) ? state.snapshot : null;
 
   function render() {
     if (state.lang !== getLanguage()) rebuildOptions();
@@ -81,7 +81,7 @@ export function setupCurrencyConverter() {
     card.setAttribute('aria-busy', String(state.loading));
     amount.setAttribute('aria-invalid', 'false');
     const snapshot = activeSnapshot();
-    const expired = Boolean(state.snapshot && state.snapshot.date !== todayUtc());
+    const expired = Boolean(state.snapshot && !isFreshFxPublication(state.snapshot.date));
     result.textContent = '—';
     rate.textContent = '';
     date.textContent = state.snapshot
@@ -92,7 +92,7 @@ export function setupCurrencyConverter() {
       return;
     }
     if (expired) {
-      setStatus(t('汇率已跨 UTC 发布日，暂不换算；等待当日快照。', 'FX publication expired at UTC rollover. Conversion paused until today’s snapshot.'), 'error');
+      setStatus(t('汇率快照已超过 48 小时未更新，暂不换算；等待最新快照。', 'FX snapshot is over 48 hours old. Conversion paused until a newer snapshot is available.'), 'error');
       return;
     }
     if (state.error) {
@@ -123,6 +123,7 @@ export function setupCurrencyConverter() {
     result.textContent = `${formatValue(value)} ${state.to}`;
     rate.textContent = `1 ${state.from} = ${formatValue(unit)} ${state.to} · 1 ${state.to} = ${formatValue(inverse)} ${state.from}`;
     if (state.loading) setStatus(t('正在更新，当前为上次参考值。', 'Updating; showing the previous reference.'), 'info');
+    else if (snapshot.date !== todayUtc()) setStatus(t('Currency API 日频参考（最新已发布快照），非实时换汇价。', 'Currency API daily reference (latest published snapshot), not a live exchange rate.'), 'ready');
     else setStatus(t('Currency API 日频参考，非实时换汇价。', 'Currency API daily reference, not a live exchange rate.'), 'ready');
   }
 
@@ -131,8 +132,13 @@ export function setupCurrencyConverter() {
     if (!running || document.hidden) return;
     const snapshot = activeSnapshot();
     if (snapshot && !state.error) {
-      const delay = Date.parse(`${snapshot.date}T00:00:00Z`) + 86400000 - Date.now() + 1000;
-      timer = setTimeout(() => { void refresh(); }, Math.max(1000, delay));
+      if (snapshot.date === todayUtc()) {
+        const delay = Date.parse(`${snapshot.date}T00:00:00Z`) + 86400000 - Date.now() + 1000;
+        timer = setTimeout(() => { void refresh(); }, Math.max(1000, delay));
+      } else {
+        // The latest publication is from an earlier UTC day; poll for today's snapshot.
+        timer = setTimeout(() => { void refresh(); }, 15 * 60 * 1000);
+      }
     } else if (navigator.onLine) {
       timer = setTimeout(() => { void refresh(); }, 60000);
     }
@@ -199,7 +205,7 @@ export function setupCurrencyConverter() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) abort();
     else if (running) {
-      if (!activeSnapshot() || state.error) void refresh();
+      if (!activeSnapshot() || state.error || state.snapshot?.date !== todayUtc()) void refresh();
       else schedule();
     }
   });
@@ -207,7 +213,7 @@ export function setupCurrencyConverter() {
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
     running = true;
-    if (!activeSnapshot() || state.error) void refresh();
+    if (!activeSnapshot() || state.error || state.snapshot?.date !== todayUtc()) void refresh();
     else schedule();
   });
 
