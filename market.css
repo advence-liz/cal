@@ -1,9 +1,9 @@
 /* Teal is chart identity and navigation, never gain/loss polarity. */
-:root { --market-accent: #006b63; --market-tint: #ebf7f4; --market-line: #008574; }
+:root { --market-accent: #00796b; --market-tint: #e3f8f4; --market-line: #00a396; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --market-accent: #8bdfca; --market-tint: #203b36; --market-line: #24ad91; }
+  :root:not([data-theme="light"]) { --market-accent: #95e6d3; --market-tint: #1f3a35; --market-line: #2ec4a6; }
 }
-:root[data-theme="dark"] { --market-accent: #8bdfca; --market-tint: #203b36; --market-line: #24ad91; }
+:root[data-theme="dark"] { --market-accent: #95e6d3; --market-tint: #1f3a35; --market-line: #2ec4a6; }
 .market-terminal { width: min(100% - 3rem, 1120px); margin-inline: auto; padding-block: clamp(1rem, 4vw, 2.5rem) 2rem; }
 .market-home-list { margin: 0 0 .6rem; font-size: .86rem; }
 .market-home-row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding-block: .35rem; }
