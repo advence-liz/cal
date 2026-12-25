@@ -233,6 +233,16 @@ test('system safe areas protect landscape edges when the native bridge is absent
   }
 });
 
+test('form controls stay at least 16px so iOS does not auto-zoom on focus', async () => {
+  await visit(async page => {
+    const small = await page.$$eval('input, select, textarea', els => els
+      .filter(el => el.getBoundingClientRect().width > 0)
+      .map(el => ({ id: el.id, fontSize: parseFloat(getComputedStyle(el).fontSize) }))
+      .filter(item => item.fontSize < 16));
+    assert.deepEqual(small, [], 'iOS zooms the visual viewport when a focused control is under 16px');
+  });
+});
+
 test('mobile, tablet and desktop light/dark layouts have no horizontal overflow', async () => {
   for (const width of [320, 390, 768, 1280, 1600]) {
     await visit(async page => {

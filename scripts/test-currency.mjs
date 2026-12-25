@@ -155,6 +155,10 @@ export async function testCurrency(browser, base) {
       for (const selector of ['#fxAmount', '#fxFrom', '#fxTo', '#fxSwap']) {
         assert.ok(await page.$eval(selector, (el, min) => el.getBoundingClientRect().height >= min, minHeight), `${selector} touch target at ${width}`);
       }
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('input, select, textarea')]
+        .filter(el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0)
+        .map(el => ({ id: el.id || el.name, fontSize: parseFloat(getComputedStyle(el).fontSize) }))
+        .filter(item => item.fontSize < 16)), [], `iOS keeps 16px form controls to avoid focus zoom at ${width}`);
       for (const theme of ['light', 'dark']) {
         await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `overflow ${width}/${theme}`);
