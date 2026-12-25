@@ -81,6 +81,10 @@ const open = async page => {
   if (await page.$eval('#account-email-panel', panel => panel.hidden)) await page.click('#account-email-choice');
   await page.waitForSelector('#account-password-submit', { visible: true });
   await page.waitForFunction(() => !document.querySelector('#account-password-submit').disabled);
+  assert.deepEqual(await page.$$eval('.account-password input', els => els
+    .filter(el => el.getBoundingClientRect().width > 0)
+    .map(el => ({ name: el.name, fontSize: parseFloat(getComputedStyle(el).fontSize) }))
+    .filter(item => item.fontSize < 16)), [], 'iOS keeps 16px account inputs to avoid focus zoom');
 };
 const select = (page, mode) => page.click(`#account-mode-${mode}`);
 const submit = page => page.click('#account-password-submit');

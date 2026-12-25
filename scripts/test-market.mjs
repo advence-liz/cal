@@ -277,6 +277,10 @@ export async function testMarket(browser, base) {
       const height = await page.$eval(selector, el => el.getBoundingClientRect().height);
       assert.ok(height >= 44, `${selector} mobile touch target is ${height}px`);
     }
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('input, select, textarea')]
+      .filter(el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0)
+      .map(el => ({ id: el.id || el.name, fontSize: parseFloat(getComputedStyle(el).fontSize) }))
+      .filter(item => item.fontSize < 16)), [], 'iOS keeps 16px form controls to avoid focus zoom');
     assert.deepEqual(errors, []);
     console.log('✓ market — 12 instruments, treasury BP/dates, favorites/persistence/blocked storage, gold weight/FX failure, charts, language and offline states');
   } finally { await page.close(); }
